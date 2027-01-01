@@ -3,6 +3,7 @@ import { SignedOutError, type Account, type AuthError } from '@/data'
 import { emailLinkKind, RESET_PATH } from '@/lib/emailLink'
 import { onLocalChange, repositories } from './repositories'
 import { useCommentsStore } from './commentsStore'
+import { useFeedbackStore } from './feedbackStore'
 import { useListsStore } from './listsStore'
 import { useNotificationsStore } from './notificationsStore'
 import { useSharingStore } from './sharingStore'
@@ -216,6 +217,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
         }
         void sharing.refreshInvites()
         void useNotificationsStore.getState().refresh()
+        void useFeedbackStore.getState().refresh()
         set({ status: 'idle', lastSyncedAt: new Date() })
       } catch (error) {
         if (error instanceof SignedOutError) set({ status: 'signed-out' })

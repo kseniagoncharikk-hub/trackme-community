@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router'
 import { CalendarPage } from '@/features/calendar/CalendarPage'
+import { FeedbackPage } from '@/features/feedback/FeedbackPage'
 import { ListPage } from '@/features/lists/ListPage'
 import { SmartListPage } from '@/features/lists/SmartListPage'
 import { TagPage } from '@/features/lists/TagPage'
@@ -19,6 +20,7 @@ export const router = createBrowserRouter([
       { path: 'list/:listId', element: <ListPage /> },
       { path: 'tag/:tagId', element: <TagPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'feedback', element: <FeedbackPage /> },
       { path: 'invite/:token', element: <InvitePage /> },
       { path: '*', element: <Navigate to="/smart/inbox" replace /> },
     ],

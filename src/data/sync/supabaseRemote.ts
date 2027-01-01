@@ -1,7 +1,8 @@
 import { createClient, isAuthApiError, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js'
+import type { Feedback, FeedbackDraft, FeedbackFilter, FeedbackTriage } from '@/domain/feedback'
 import type { InviteRole } from '@/domain/sharing'
 import type { Member, Role, Space, SpaceType, User } from '@/domain/types'
-import type { AuthError, CalendarError, InviteResult, LinkInvite } from '../repositories'
+import type { AuthError, CalendarError, FeedbackError, FeedbackOutcome, FeedbackService, InviteResult, LinkInvite } from '../repositories'
 import type { AccountCalendar, AccountOutcome, CalendarRemote, FeedOutcome, RemoteCalendar, RemoteCalendarAccount } from './calendars'
 import type { AuthOutcome, Claim, PushRow, Remote, RemoteRow, SkippedRow } from './remote'
 import type { RemoteIncoming, RemoteInvite, RemoteNotification, SharingRemote } from './sharing'
@@ -25,7 +26,7 @@ const FEED_ERRORS: Record<string, CalendarError> = {
 }
 
 /** Supabase in the shape the sync engine expects. All server access lives here. */
-export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
+export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote, FeedbackService {
   private readonly client: SupabaseClient
   /** Where supabase-js keeps the session: its default name, so consent.ts shares it. */
   private readonly storageKey: string
@@ -236,6 +237,78 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     await this.call('read_notifications', { p_ids: ids })
   }
 
+  // Feedback
+
+  async feedbackAccess() {
+    const { data, error } = await this.client.rpc('feedback_access')
+    // No such function: 015_feedback.sql isn't applied.
+    if (error?.code === 'PGRST202') return null
+    if (error) throw error
+    const v = data as { owner?: unknown; new?: unknown } | null
+    return { owner: v?.owner === true, newCount: Number(v?.new ?? 0) }
+  }
+
+  async sendFeedback(draft: FeedbackDraft): Promise<FeedbackOutcome> {
+    const { data, error } = await this.client.rpc('send_feedback', {
+      p_id: draft.id,
+      p_category: draft.category,
+      p_text: draft.text,
+      p_app_version: draft.appVersion,
+      p_device: draft.device,
+      p_browser: draft.browser,
+      p_screenshot: draft.screenshot ?? null,
+    })
+    if (!error) return { ok: true, screenshotKept: data !== false }
+    console.error('Sending feedback failed', error)
+    return { ok: false, error: feedbackError(error) }
+  }
+
+  async listFeedback(filter: FeedbackFilter, before: number | null, limit: number): Promise<Feedback[]> {
+    const data = await this.call('list_feedback', {
+      p_category: filter.category === 'any' ? null : filter.category,
+      p_status: filter.status === 'any' ? null : filter.status,
+      p_before: before,
+      p_limit: limit,
+    })
+    return (data as FeedbackRow[]).map((r) => ({
+      id: r.id,
+      number: r.number,
+      category: r.category,
+      text: r.text,
+      appVersion: r.app_version,
+      device: r.device,
+      browser: r.browser,
+      createdAt: new Date(r.created_at),
+      authorId: r.author_id,
+      authorName: r.author_name,
+      authorEmail: r.author_email ?? '',
+      hasScreenshot: r.has_screenshot,
+      duplicates: r.duplicates,
+      status: r.status,
+      priority: r.priority,
+      note: r.note,
+      duplicateOf: r.duplicate_of,
+    }))
+  }
+
+  async feedbackScreenshot(id: string) {
+    return (await this.call('feedback_screenshot', { p_id: id })) as string | null
+  }
+
+  async updateFeedback(id: string, triage: FeedbackTriage) {
+    await this.call('update_feedback', {
+      p_id: id,
+      p_status: triage.status,
+      p_priority: triage.priority,
+      p_note: triage.note,
+      p_duplicate_of: triage.duplicateOf,
+    })
+  }
+
+  async deleteFeedback(id: string) {
+    await this.call('delete_feedback', { p_id: id })
+  }
+
   private async call(fn: string, args: Record<string, unknown>): Promise<unknown> {
     const { data, error } = await this.client.rpc(fn, args)
     if (error) throw error
@@ -346,6 +419,34 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     // Null before 006_comments_fixes.sql, when the server didn't report skipped rows.
     return Array.isArray(data) ? (data as SkippedRow[]) : []
   }
+}
+
+interface FeedbackRow {
+  id: string
+  number: number
+  category: Feedback['category']
+  text: string
+  app_version: string
+  device: Feedback['device']
+  browser: string
+  created_at: string
+  author_id: string
+  author_name: string
+  author_email: string | null
+  has_screenshot: boolean
+  duplicates: number
+  status: Feedback['status']
+  priority: Feedback['priority']
+  note: string
+  duplicate_of: number | null
+}
+
+function feedbackError(error: { code?: string; message: string }): FeedbackError {
+  if (error.message === 'too often') return 'rate-limit'
+  // PGRST3xx: the token is missing or expired.
+  if (error.message === 'not signed in' || error.code?.startsWith('PGRST3') || error.code === '42501') return 'signed-out'
+  // supabase-js reports a request that never arrived as an error without a code.
+  return error.code ? 'unknown' : 'network'
 }
 
 interface SpaceRow {

@@ -130,6 +130,12 @@ body {
   }
 }
 
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
 /* The running focus timer's dot, see DESIGN.md. */
 @keyframes blink {
   50% {

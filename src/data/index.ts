@@ -10,7 +10,7 @@ import {
   DexieTagRepository,
   DexieTaskRepository,
 } from './dexie/repositories'
-import type { DataContext, Repositories } from './repositories'
+import type { DataContext, FeedbackService, Repositories } from './repositories'
 import { SUPABASE_KEY, SUPABASE_URL } from './sync/config'
 import { devRemote } from './sync/devServer'
 import { CalendarSync, type CalendarRemote } from './sync/calendars'
@@ -27,7 +27,7 @@ interface Options {
   /** Called after every local write. */
   onChange?: OnChange
   /** Server to sync with; defaults to the configured Supabase project, null for none. */
-  remote?: (Remote & Partial<CalendarRemote> & Partial<SharingRemote>) | null
+  remote?: (Remote & Partial<CalendarRemote> & Partial<SharingRemote> & Partial<FeedbackService>) | null
 }
 
 function defaultRemote(): NonNullable<Options['remote']> | null {
@@ -56,7 +56,12 @@ export function createRepositories(context: () => DataContext, options: Options 
     account,
     calendars: new CalendarSync(db, remote && isCalendarRemote(remote) ? remote : null),
     sharing: new SharingSync(db, remote && isSharingRemote(remote) ? remote : null, onChange, (work) => account.exclusive(work)),
+    feedback: remote && isFeedbackRemote(remote) ? remote : null,
   }
+}
+
+function isFeedbackRemote(remote: Partial<FeedbackService>): remote is FeedbackService {
+  return typeof remote.feedbackAccess === 'function'
 }
 
 function isSharingRemote(remote: Partial<SharingRemote>): remote is SharingRemote {

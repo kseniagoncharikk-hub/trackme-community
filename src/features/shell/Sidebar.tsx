@@ -1,11 +1,14 @@
+import { useState } from 'react'
 import { todayKey } from '@/domain/date'
 import { ActiveTimer } from '@/features/focus/ActiveTimer'
+import { FeedbackDialog } from '@/features/feedback/FeedbackDialog'
 import { Bell } from '@/features/notifications/Bell'
 import { countActive, DEFAULT_FILTER, type ViewScope } from '@/domain/smartLists'
+import { useFeedbackStore } from '@/stores/feedbackStore'
 import { useListsStore } from '@/stores/listsStore'
 import { useViewer } from '@/stores/sharingStore'
 import { useTasksStore } from '@/stores/tasksStore'
-import { SidebarItem } from '@/ui/SidebarItem'
+import { SidebarButton, SidebarItem } from '@/ui/SidebarItem'
 import { Brand } from '@/ui/Brand'
 import { ListsTree } from './ListsTree'
 import { SharedSection } from './SharedSection'
@@ -24,6 +27,8 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const tasks = useTasksStore((s) => s.tasks)
   const inboxListId = useListsStore((s) => s.inboxId) ?? undefined
   const viewer = useViewer()
+  const feedback = useFeedbackStore()
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const ctx = { today: todayKey(), inboxListId, viewer }
 
   return (
@@ -53,8 +58,19 @@ export function Sidebar({ open, onClose }: SidebarProps) {
       </nav>
 
       <div className="mt-3 border-t border-rule pt-3">
+        {feedback.owner ? <SidebarItem to="/feedback" label="Обращения" count={feedback.newCount} /> : null}
+        {feedback.available ? (
+          <SidebarButton
+            label="Обратная связь"
+            onClick={() => {
+              setFeedbackOpen(true)
+              onClose()
+            }}
+          />
+        ) : null}
         <SidebarItem to="/settings" label="Настройки" />
       </div>
+      {feedback.available ? <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} /> : null}
     </aside>
   )
 }
