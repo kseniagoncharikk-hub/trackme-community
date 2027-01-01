@@ -8,6 +8,7 @@ import { TaskPanel } from '@/features/tasks/TaskPanel'
 import { sound } from '@/lib/sound'
 import { useAccountStore } from '@/stores/accountStore'
 import { loadAll } from '@/stores/bootstrap'
+import { Brand } from '@/ui/Brand'
 import { Sidebar } from './Sidebar'
 
 export function AppShell() {
@@ -72,7 +73,7 @@ export function AppShell() {
               <span className="h-px bg-ink" />
             </span>
           </button>
-          <span className="ml-1 font-semibold tracking-[-0.01em]">TrackMe</span>
+          <Brand className="ml-1" />
           <Bell className="ml-1 h-11" />
           <ActiveTimer className="mr-2 ml-auto h-11" />
         </div>

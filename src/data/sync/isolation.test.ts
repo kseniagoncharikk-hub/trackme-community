@@ -18,7 +18,7 @@ async function setup() {
   const server = new FakeServer()
   const remote = new FakeRemote(server)
   const { user, space } = newLocalSession(new Date(), () => crypto.randomUUID())
-  await remote.signUp('me@example.com', 'secret1')
+  await remote.signUp('me@example.com', 'secret1', 'Тест')
   await remote.claim(user, space)
   await db.spaces.add(space)
   await db.users.add(user)

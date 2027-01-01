@@ -381,6 +381,24 @@ describe('sync', () => {
   })
 })
 
+describe('email confirmation', () => {
+  it('signs in only after confirming, with the name given at sign-up, on any device', async () => {
+    const server = new FakeServer()
+    server.confirmEmail = true
+    const laptop = await device(server)
+    expect(await laptop.account.signUp('k@example.com', 'secret12', 'Алиса')).toEqual({ ok: false, error: 'confirm-email' })
+    expect(await laptop.account.signIn('k@example.com', 'secret12')).toEqual({ ok: false, error: 'confirm-email' })
+    expect(await laptop.account.current()).toBeNull()
+    expect(await laptop.account.resendConfirmation('k@example.com')).toBeNull()
+
+    const created = server.accounts.get('k@example.com')
+    if (created) created.confirmed = true
+    const phone = await device(server)
+    expect(await phone.account.signIn('k@example.com', 'secret12')).toEqual({ ok: true })
+    expect((await phone.reload()).user.name).toBe('Алиса')
+  })
+})
+
 describe('password reset', () => {
   const back = 'https://track.example/settings'
 

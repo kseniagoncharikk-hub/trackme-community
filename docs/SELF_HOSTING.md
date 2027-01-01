@@ -40,3 +40,10 @@ npm run test:sql
 ```
 
 These regression checks do not replace testing actual Supabase Auth, deployment configuration and RLS. Keep backups private. The in-app JSON export is a task/list/folder/tag backup, **not** a complete server backup (e.g. it does not export every comment, calendar, account, permission, or credential). Maintain an independent database backup and test restoration in a separate disposable project.
+
+## Sign-up
+
+- Email links return to two addresses: `/` after confirming a new account and `/settings` after a password reset. Allow both in Supabase Auth → URL Configuration, with the Site URL set to the front page.
+- `VITE_TERMS_URL` and `VITE_PRIVACY_URL` put links to the terms and the privacy policy on the sign-up form once both are set. `/terms` and `/privacy` on the same site work: the service worker keeps them out of the cached app. Serve them before the catch-all rewrite to `index.html`.
+- `VITE_CALENDARS=off` hides connecting Google and Apple calendars when `api/calendar` isn't published.
+- New passwords need 8 characters in the app. Set the same minimum in Supabase Auth, which is what enforces it.

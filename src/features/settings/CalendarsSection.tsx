@@ -38,6 +38,8 @@ export function CalendarsSection() {
   const refreshing = useCalendarsStore((s) => s.refreshing)
   const refresh = useCalendarsStore((s) => s.refresh)
 
+  // For a site published without api/calendar: connecting could only fail there.
+  if (import.meta.env.VITE_CALENDARS === 'off') return null
   if (!available || !signedIn) return null
 
   const accounts = groupByAccount(all)

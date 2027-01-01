@@ -28,7 +28,9 @@ export interface FakeNotification extends RemoteNotification {
  * membership and role checks, last write wins, client times capped by server time.
  */
 export class FakeServer {
-  accounts = new Map<string, { authId: string; password: string }>()
+  accounts = new Map<string, { authId: string; password: string; name: string; confirmed: boolean }>()
+  /** As in production: a new account signs in only after its email is confirmed. */
+  confirmEmail = false
   profiles: (User & { authId: string })[] = []
   spaces: Space[] = []
   members: Member[] = []
@@ -100,12 +102,13 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
     return this.authId
   }
 
-  async signUp(email: string, password: string): Promise<AuthOutcome> {
+  async signUp(email: string, password: string, name: string): Promise<AuthOutcome> {
     this.check()
     if (this.server.accounts.has(email)) return { ok: false, error: 'email-taken' }
     if (password.length < 6) return { ok: false, error: 'weak-password' }
     const authId = crypto.randomUUID()
-    this.server.accounts.set(email, { authId, password })
+    this.server.accounts.set(email, { authId, password, name, confirmed: !this.server.confirmEmail })
+    if (this.server.confirmEmail) return { ok: false, error: 'confirm-email' }
     this.authId = authId
     return { ok: true, user: { id: authId, email } }
   }
@@ -114,8 +117,14 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
     this.check()
     const account = this.server.accounts.get(email)
     if (!account || account.password !== password) return { ok: false, error: 'invalid-credentials' }
+    if (!account.confirmed) return { ok: false, error: 'confirm-email' }
     this.authId = account.authId
-    return { ok: true, user: { id: account.authId, email } }
+    return { ok: true, user: { id: account.authId, email, name: account.name } }
+  }
+
+  async resendConfirmation() {
+    this.check()
+    return null
   }
 
   async signOut() {

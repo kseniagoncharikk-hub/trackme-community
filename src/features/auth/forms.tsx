@@ -1,12 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { pluralRu } from '@/lib/plural'
 import { useAccountStore, type AuthError } from '@/stores/accountStore'
+import { Brand } from '@/ui/Brand'
 import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
-import { AUTH_ERRORS } from './errors'
+import { AUTH_ERRORS, MIN_PASSWORD } from './errors'
 import { Turnstile } from './Turnstile'
 
 const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim()
+const terms = import.meta.env.VITE_TERMS_URL?.trim()
+const privacy = import.meta.env.VITE_PRIVACY_URL?.trim()
 const tasksWord = (n: number) => pluralRu(n, ['задача', 'задачи', 'задач'])
 
 /** In front of the app until this device is signed in: there is no use without an account. */
@@ -22,7 +25,9 @@ export function AuthScreen() {
   return (
     <main className="h-full overflow-y-auto bg-paper px-4 pt-[calc(24px+env(safe-area-inset-top))] pb-[calc(48px+env(safe-area-inset-bottom))] md:px-12 md:pt-12">
       <div className="mx-auto max-w-[440px]">
-        <div className="mb-12 text-[15px] leading-5 font-semibold tracking-[-0.01em] md:mb-16">TrackMe</div>
+        <div className="mb-12 text-[15px] leading-5 md:mb-16">
+          <Brand />
+        </div>
         {window.location.pathname.startsWith('/invite/') && !recovery && !pendingChoice && !otherAccount ? (
           <p className="mb-8 border-l-2 border-rule-strong pl-3">
             Вас пригласили в общий список TrackMe. Войдите или зарегистрируйтесь с той почтой, на которую пришло приглашение.
@@ -59,9 +64,14 @@ function Panel({ title, hint, children }: { title: string; hint: string; childre
   )
 }
 
-type FormMode = 'in' | 'up' | 'reset'
+type FormMode = 'in' | 'up' | 'reset' | 'confirm'
 
-const TITLES: Record<FormMode, string> = { in: 'Вход', up: 'Регистрация', reset: 'Новый пароль' }
+const TITLES: Record<FormMode, string> = { in: 'Вход', up: 'Регистрация', reset: 'Новый пароль', confirm: 'Подтвердите почту' }
+
+const NEW_PASSWORD_HINT = `не меньше ${MIN_PASSWORD} символов`
+// Some mail services open links ahead of the reader, so a used link often means a confirmed address.
+const CONFIRM_FAILED =
+  'Ссылка для подтверждения устарела или уже использована. Попробуйте войти: если почта ещё не подтверждена, предложим прислать новое письмо.'
 
 function SignInForm({
   email: knownEmail,
@@ -76,14 +86,18 @@ function SignInForm({
 }) {
   const signIn = useAccountStore((s) => s.signIn)
   const signUp = useAccountStore((s) => s.signUp)
+  const resendConfirmation = useAccountStore((s) => s.resendConfirmation)
+  const confirmation = useAccountStore((s) => s.confirmation)
   const requestPasswordReset = useAccountStore((s) => s.requestPasswordReset)
   const [mode, setMode] = useState<FormMode>(linkError ? 'reset' : 'in')
   const [name, setName] = useState('')
   const [email, setEmail] = useState(knownEmail ?? '')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(linkError ? AUTH_ERRORS[linkError] : null)
+  const [error, setError] = useState<string | null>(linkError ? AUTH_ERRORS[linkError] : confirmation === 'failed' ? CONFIRM_FAILED : null)
   const [sentTo, setSentTo] = useState<string | null>(null)
+  /** The confirmation screen follows a sign-up, or a sign-in to an account not confirmed yet. */
+  const [newAccount, setNewAccount] = useState(false)
   const [captchaToken, setCaptchaToken] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   const waitingForCaptcha = !!sitekey && !captchaToken
@@ -99,17 +113,23 @@ function SignInForm({
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (busy || waitingForCaptcha) return
+    if (mode === 'up' && password.length < MIN_PASSWORD) return setError(AUTH_ERRORS['weak-password'])
     setBusy(true)
     setError(null)
     setCaptchaToken(undefined)
     const result = mode === 'reset'
       ? await requestPasswordReset(email, captchaToken)
-      : mode === 'in'
-        ? await signIn(email, password, captchaToken)
-        : await signUp(email, password, name || 'Я', captchaToken)
+      : mode === 'confirm'
+        ? await resendConfirmation(email, captchaToken)
+        : mode === 'in'
+          ? await signIn(email, password, captchaToken)
+          : await signUp(email, password, name || 'Я', captchaToken)
     // On success the app restarts into the account; on a choice the section switches by itself.
-    if (result || mode === 'reset') {
-      if (result) setError(AUTH_ERRORS[result])
+    if (result || mode === 'reset' || mode === 'confirm') {
+      if (result === 'confirm-email') {
+        setNewAccount(mode === 'up')
+        setMode('confirm')
+      } else if (result) setError(AUTH_ERRORS[result])
       else setSentTo(email.trim())
       // Tokens are single-use, even when the server rejects the request.
       setAttempt((value) => value + 1)
@@ -117,16 +137,19 @@ function SignInForm({
     }
   }
 
-  const hint =
-    mode === 'reset'
-      ? 'Пришлём письмо со ссылкой. Она откроет трекер, и там можно задать новый пароль. Ссылку можно открыть на любом устройстве.'
-      : justReset && mode === 'in'
-        ? 'Пароль изменён. Войдите с новым паролем.'
-        : expired
-          ? 'Сервер просит войти заново. Задачи на устройстве целы и отправятся после входа.'
-          : mode === 'in'
-            ? 'Войдите, чтобы открыть свои задачи. Они будут на всех устройствах, где вы вошли.'
-            : 'Почта и пароль. Если сервер запрашивает подтверждение, перейдите по ссылке из письма.'
+  const hint = (() => {
+    const to = email.trim()
+    if (mode === 'reset') return 'Пришлём письмо со ссылкой. Она откроет трекер, и там можно задать новый пароль. Ссылку можно открыть на любом устройстве.'
+    if (mode === 'confirm')
+      return newAccount
+        ? `Отправили письмо на ${to}. Перейдите по ссылке из него, потом войдите. Письма нет за пару минут — проверьте спам. Если этот адрес уже зарегистрирован, письма не будет: просто войдите.`
+        : `Адрес ${to} ещё не подтверждён. Перейдите по ссылке из письма или запросите новое, потом войдите.`
+    if (mode === 'up') return 'На почту придёт письмо со ссылкой. Перейдите по ней, чтобы подтвердить адрес.'
+    if (justReset) return 'Пароль изменён. Войдите с новым паролем.'
+    if (confirmation === 'done') return 'Почта подтверждена. Войдите со своим паролем.'
+    if (expired) return 'Сервер просит войти заново. Задачи на устройстве целы и отправятся после входа.'
+    return 'Войдите, чтобы открыть свои задачи. Они будут на всех устройствах, где вы вошли.'
+  })()
 
   const label = expired && mode === 'in' ? 'Войдите снова' : TITLES[mode]
 
@@ -136,15 +159,17 @@ function SignInForm({
         {mode === 'up' ? (
           <Field label="Имя" value={name} onChange={setName} autoComplete="name" placeholder="Как вас называть" />
         ) : null}
-        <Field label="Почта" type="email" value={email} onChange={setEmail} autoComplete="email" required />
-        {mode !== 'reset' ? (
+        {mode !== 'confirm' ? (
+          <Field label="Почта" type="email" value={email} onChange={setEmail} autoComplete="email" required />
+        ) : null}
+        {mode === 'in' || mode === 'up' ? (
           <Field
             label="Пароль"
             type="password"
             value={password}
             onChange={setPassword}
             autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
-            placeholder={mode === 'up' ? 'не меньше 6 символов' : undefined}
+            placeholder={mode === 'up' ? NEW_PASSWORD_HINT : undefined}
             required
           />
         ) : null}
@@ -158,17 +183,26 @@ function SignInForm({
         ) : null}
         {sentTo ? (
           <p role="status" className="text-ui">
-            Если {sentTo} зарегистрирован, письмо уже в пути. Откройте ссылку из него. Письма нет за пару минут — проверьте спам.
+            {mode === 'confirm'
+              ? 'Отправили ещё раз. Работает только ссылка из последнего письма.'
+              : `Если ${sentTo} зарегистрирован, письмо уже в пути. Откройте ссылку из него. Письма нет за пару минут — проверьте спам.`}
+          </p>
+        ) : null}
+        {mode === 'up' && terms && privacy ? (
+          <p className="text-ui text-ink-2">
+            Регистрируясь, вы принимаете <LegalLink href={terms}>пользовательское соглашение</LegalLink> и{' '}
+            <LegalLink href={privacy}>политику конфиденциальности</LegalLink>.
           </p>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" variant="solid" disabled={busy || waitingForCaptcha}>
-            {busy ? 'Минутку…' : mode === 'in' ? 'Войти' : mode === 'up' ? 'Зарегистрироваться' : sentTo ? 'Прислать ещё раз' : 'Прислать ссылку'}
+            {busy ? 'Минутку…' : mode === 'in' ? 'Войти' : mode === 'up' ? 'Зарегистрироваться' : mode === 'confirm' || sentTo ? 'Прислать ещё раз' : 'Прислать ссылку'}
           </Button>
           {mode === 'in' ? <TextButton onClick={() => switchTo('reset')}>Забыли пароль?</TextButton> : null}
+          {mode === 'confirm' ? <TextButton onClick={() => switchTo('in')}>Ко входу</TextButton> : null}
           {mode === 'reset' ? <TextButton onClick={() => switchTo('in')}>Вспомнили? Вход</TextButton> : null}
         </div>
-        {!expired && mode !== 'reset' ? (
+        {!expired && (mode === 'in' || mode === 'up') ? (
           <div>
             <TextButton onClick={() => switchTo(mode === 'in' ? 'up' : 'in')}>
               {mode === 'in' ? 'Нет аккаунта? Регистрация' : 'Уже есть аккаунт? Вход'}
@@ -189,6 +223,7 @@ function NewPasswordForm({ email }: { email: string }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (password.length < MIN_PASSWORD) return setError(AUTH_ERRORS['weak-password'])
     setBusy(true)
     setError(null)
     const result = await setNewPassword(password)
@@ -210,7 +245,7 @@ function NewPasswordForm({ email }: { email: string }) {
           value={password}
           onChange={setPassword}
           autoComplete="new-password"
-          placeholder="не меньше 6 символов"
+          placeholder={NEW_PASSWORD_HINT}
           required
         />
         {error ? (
@@ -226,6 +261,14 @@ function NewPasswordForm({ email }: { email: string }) {
         </div>
       </form>
     </Panel>
+  )
+}
+
+function LegalLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="underline decoration-1 underline-offset-2">
+      {children}
+    </a>
   )
 }
 
