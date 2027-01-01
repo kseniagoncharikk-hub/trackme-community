@@ -135,7 +135,7 @@ export class Renderer {
     }
   }
 
-  draw(name, { m, late = m, alpha = 1, blur = 0, kind = 0, tex, cut = 0.5, loose = 0, bend = 0, ghost = 0, offset }, pass) {
+  draw(name, { m, late = m, alpha = 1, blur = 0, kind = 0, tex, cut = 0.82, loose = 0, bend = 0, ghost = 0, offset }, pass) {
     const gl = this.gl, u = this.u, mesh = this.mesh[name]
     gl.bindTexture(gl.TEXTURE_2D, tex)
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib)
