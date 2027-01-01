@@ -60,9 +60,9 @@ export class SyncEngine implements AccountService {
     return account && session ? { email: account.email, userId: session.userId } : null
   }
 
-  async signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult> {
+  async signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
-    return this.attach(await this.remote.signUp(email, password, name, captchaToken), name)
+    return this.attach(await this.remote.signUp(email, password, name, captchaToken, termsVersion), name)
   }
 
   async signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult> {

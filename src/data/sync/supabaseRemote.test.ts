@@ -39,6 +39,23 @@ describe('signing out without a network', () => {
   })
 })
 
+describe('sign-up', () => {
+  it.each([
+    ['1.0', { name: 'А', terms_version: '1.0' }],
+    [undefined, { name: 'А' }],
+  ])('sends the name and the accepted terms %s', async (version, data) => {
+    vi.useRealTimers()
+    let sent: unknown
+    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+      sent = (JSON.parse(String(init.body)) as { data?: unknown }).data
+      return Response.json({ id: 'u', email: 'a@example.com' })
+    })
+    const remote = new SupabaseRemote('https://project.example', 'key')
+    expect(await remote.signUp('a@example.com', 'secret12', 'А', undefined, version)).toEqual({ ok: false, error: 'confirm-email' })
+    expect(sent).toEqual(data)
+  })
+})
+
 describe('CAPTCHA', () => {
   it('goes with every form the server protects, and a refusal is told apart', async () => {
     vi.useRealTimers()
