@@ -12,9 +12,8 @@ try {
     create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant usage on schema auth to public;
-    alter default privileges in schema public grant select,insert,update,delete on tables to authenticated, anon;
   `)
-  for (const file of ['schema.sql','002_records_key_per_space.sql','003_calendars.sql','004_sharing.sql','005_comments.sql','006_comments_fixes.sql','007_calendar_accounts.sql']) {
+  for (const file of ['schema.sql','002_records_key_per_space.sql','003_calendars.sql','004_sharing.sql','005_comments.sql','006_comments_fixes.sql','007_calendar_accounts.sql','010_explicit_api_grants.sql']) {
     await db.exec(readFileSync(new URL('../supabase/' + file, import.meta.url), 'utf8'))
   }
   const owner = '00000000-0000-4000-8000-000000000001'
@@ -41,7 +40,7 @@ try {
   await as(guest)
   assert.deepEqual((await db.query('select distinct space_id from records order by space_id')).rows.map(r=>r.space_id),['guest-private','shared'])
   await assert.rejects(push(row('owner-private','private','task',{title:'Invalid'})),/not a member/)
-  assert.equal((await db.query("update records set deleted=true where space_id='shared' returning id")).rows.length,0)
+  await assert.rejects(db.query("update records set deleted=true where space_id='shared' returning id"),/permission denied/)
   assert.equal((await push(row('shared','task','task',{title:'Invalid'}))).rows[0].result.length,1)
   assert.equal((await push(row('shared','task','comment',{taskId:'task',text:'Invalid'}))).rows[0].result.length,1)
   assert.equal((await push(row('shared','comment','comment',{taskId:'task',text:'Invalid'}))).rows[0].result.length,1)
@@ -66,7 +65,8 @@ try {
   assert.equal((await db.query('select accept_invite($1) space',[invitation.token])).rows[0].space,'shared')
   assert.deepEqual((await db.query('select distinct space_id from records')).rows.map(r=>r.space_id),['shared'])
   await as(null)
-  assert.equal((await db.query('select * from records')).rows.length,0)
+  await assert.rejects(db.query('select * from records'),/permission denied/)
+  await assert.rejects(db.query('select * from profiles'),/permission denied/)
   await assert.rejects(db.query("select push_records('[]')"),/permission denied/)
   console.log('SQL isolation: separate private spaces, viewer rights, comment authorship, calendar privacy, verified invitations, anonymous access — passed')
 } finally { await db.close() }
