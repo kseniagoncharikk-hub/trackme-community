@@ -105,28 +105,37 @@ function FeedbackList({ filter }: { filter: FeedbackFilter }) {
   const [failed, setFailed] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const refreshCount = useFeedbackStore((s) => s.refresh)
+  const revision = useFeedbackStore((s) => s.revision)
+  /** Only the latest request counts: an older answer must not replace a newer one. */
+  const request = useRef(0)
 
   const load = async (before: number | null, limit = PAGE) => {
+    const current = ++request.current
     setFailed(false)
     try {
       const page = (await repositories.feedback?.listFeedback(filter, before, limit)) ?? []
+      if (current !== request.current) return
       setItems((old) => (before === null ? page : [...(old ?? []), ...page]))
       setMore(page.length === limit)
     } catch (error) {
       console.error('Loading feedback failed', error)
+      if (current !== request.current) return
       setFailed(true)
     }
   }
 
+  /** From the top, as many as are on the screen. */
+  const loadShown = () => load(null, Math.min(200, Math.max(PAGE, items?.length ?? 0)))
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the first page, once per filter
-    void load(null)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the first page, and again when something new came
+    void loadShown()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- remounted for every filter
-  }, [])
+  }, [revision])
 
   /** Repeats change other rows too, so everything shown is read again. */
   const reload = async () => {
-    await Promise.all([load(null, Math.min(200, Math.max(PAGE, items?.length ?? 0))), refreshCount({ force: true })])
+    await Promise.all([loadShown(), refreshCount({ force: true })])
   }
 
   return (
