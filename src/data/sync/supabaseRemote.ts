@@ -39,9 +39,9 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     })
   }
 
-  async signUp(email: string, password: string): Promise<AuthOutcome> {
+  async signUp(email: string, password: string, captchaToken?: string): Promise<AuthOutcome> {
     try {
-      const { data, error } = await this.client.auth.signUp({ email, password })
+      const { data, error } = await this.client.auth.signUp({ email, password, options: { captchaToken } })
       if (error) return { ok: false, error: authError(error) }
       // No session means the project still requires confirming the email.
       if (!data.session || !data.user) return { ok: false, error: 'confirm-email' }
@@ -51,9 +51,9 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     }
   }
 
-  async signIn(email: string, password: string): Promise<AuthOutcome> {
+  async signIn(email: string, password: string, captchaToken?: string): Promise<AuthOutcome> {
     try {
-      const { data, error } = await this.client.auth.signInWithPassword({ email, password })
+      const { data, error } = await this.client.auth.signInWithPassword({ email, password, options: { captchaToken } })
       if (error) return { ok: false, error: authError(error) }
       return { ok: true, user: { id: data.user.id, email: data.user.email ?? email } }
     } catch (error) {
@@ -61,9 +61,9 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     }
   }
 
-  async requestPasswordReset(email: string, redirectTo: string): Promise<AuthError | null> {
+  async requestPasswordReset(email: string, redirectTo: string, captchaToken?: string): Promise<AuthError | null> {
     try {
-      const { error } = await this.client.auth.resetPasswordForEmail(email, { redirectTo })
+      const { error } = await this.client.auth.resetPasswordForEmail(email, { redirectTo, captchaToken })
       return error ? authError(error) : null
     } catch (error) {
       return authError(error)
@@ -361,6 +361,8 @@ function authError(error: unknown): AuthError {
   if (isAuthRetryableFetchError(error) || error instanceof TypeError) return 'network'
   if (!isAuthApiError(error)) return 'unknown'
   switch (error.code) {
+    case 'captcha_failed':
+      return 'captcha-failed'
     case 'invalid_credentials':
     case 'user_not_found':
       return 'invalid-credentials'

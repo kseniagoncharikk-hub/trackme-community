@@ -4,7 +4,9 @@ import { useAccountStore, type AuthError } from '@/stores/accountStore'
 import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { AUTH_ERRORS } from './errors'
+import { Turnstile } from './Turnstile'
 
+const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim()
 const tasksWord = (n: number) => pluralRu(n, ['задача', 'задачи', 'задач'])
 
 /** In front of the app until this device is signed in: there is no use without an account. */
@@ -82,28 +84,35 @@ function SignInForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(linkError ? AUTH_ERRORS[linkError] : null)
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [captchaToken, setCaptchaToken] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
+  const waitingForCaptcha = !!sitekey && !captchaToken
 
   const switchTo = (next: FormMode) => {
+    if (busy) return
     setMode(next)
+    setCaptchaToken(undefined)
     setError(null)
     setSentTo(null)
   }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (busy || waitingForCaptcha) return
     setBusy(true)
     setError(null)
-    if (mode === 'reset') {
-      const result = await requestPasswordReset(email)
-      setBusy(false)
+    setCaptchaToken(undefined)
+    const result = mode === 'reset'
+      ? await requestPasswordReset(email, captchaToken)
+      : mode === 'in'
+        ? await signIn(email, password, captchaToken)
+        : await signUp(email, password, name || 'Я', captchaToken)
+    // On success the app restarts into the account; on a choice the section switches by itself.
+    if (result || mode === 'reset') {
       if (result) setError(AUTH_ERRORS[result])
       else setSentTo(email.trim())
-      return
-    }
-    const result = mode === 'in' ? await signIn(email, password) : await signUp(email, password, name || 'Я')
-    // On success the app restarts into the account; on a choice the section switches by itself.
-    if (result) {
-      setError(AUTH_ERRORS[result])
+      // Tokens are single-use, even when the server rejects the request.
+      setAttempt((value) => value + 1)
       setBusy(false)
     }
   }
@@ -139,6 +148,9 @@ function SignInForm({
             required
           />
         ) : null}
+        {sitekey && !busy ? (
+          <Turnstile key={`${mode}-${attempt}`} sitekey={sitekey} onToken={setCaptchaToken} />
+        ) : null}
         {error ? (
           <p role="alert" className="text-ui font-medium">
             {error}
@@ -150,7 +162,7 @@ function SignInForm({
           </p>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button type="submit" variant="solid" disabled={busy}>
+          <Button type="submit" variant="solid" disabled={busy || waitingForCaptcha}>
             {busy ? 'Минутку…' : mode === 'in' ? 'Войти' : mode === 'up' ? 'Зарегистрироваться' : sentTo ? 'Прислать ещё раз' : 'Прислать ссылку'}
           </Button>
           {mode === 'in' ? <TextButton onClick={() => switchTo('reset')}>Забыли пароль?</TextButton> : null}

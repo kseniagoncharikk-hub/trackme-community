@@ -74,6 +74,7 @@ export interface Account {
 }
 
 export type AuthError =
+  | 'captcha-failed'
   | 'invalid-credentials'
   | 'email-taken'
   | 'weak-password'
@@ -126,8 +127,8 @@ export interface AccountService {
   /** False when the app was built without server settings: everything stays local. */
   readonly configured: boolean
   current(): Promise<Account | null>
-  signUp(email: string, password: string, name: string): Promise<SignInResult>
-  signIn(email: string, password: string): Promise<SignInResult>
+  signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult>
+  signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult>
   /** After `choose`: add this device's tasks to the account, or drop them. */
   resolveDeviceData(keep: boolean): Promise<void>
   /** After `other-account`: back to the sign-in form, the device's account untouched. */
@@ -139,7 +140,7 @@ export interface AccountService {
   /** Wipes this device's copy of the account; settings stay. */
   signOut(): Promise<void>
   /** Emails a link that brings the user back to `returnTo` to set a new password. */
-  requestPasswordReset(email: string, returnTo: string): Promise<AuthError | null>
+  requestPasswordReset(email: string, returnTo: string, captchaToken?: string): Promise<AuthError | null>
   /** Reads the reset link from the URL hash; on `ready` the user can set a new password. */
   openRecoveryLink(hash: string): Promise<RecoveryLink>
   /**

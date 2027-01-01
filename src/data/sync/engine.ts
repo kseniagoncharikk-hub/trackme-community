@@ -60,14 +60,14 @@ export class SyncEngine implements AccountService {
     return account && session ? { email: account.email, userId: session.userId } : null
   }
 
-  async signUp(email: string, password: string, name: string): Promise<SignInResult> {
+  async signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
-    return this.attach(await this.remote.signUp(email, password), name)
+    return this.attach(await this.remote.signUp(email, password, captchaToken), name)
   }
 
-  async signIn(email: string, password: string): Promise<SignInResult> {
+  async signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
-    return this.attach(await this.remote.signIn(email, password))
+    return this.attach(await this.remote.signIn(email, password, captchaToken))
   }
 
   async resolveDeviceData(keep: boolean) {
@@ -140,9 +140,9 @@ export class SyncEngine implements AccountService {
 
   // Password reset
 
-  async requestPasswordReset(email: string, returnTo: string): Promise<AuthError | null> {
+  async requestPasswordReset(email: string, returnTo: string, captchaToken?: string): Promise<AuthError | null> {
     if (!this.remote) return 'not-configured'
-    return this.remote.requestPasswordReset(email, returnTo)
+    return this.remote.requestPasswordReset(email, returnTo, captchaToken)
   }
 
   async openRecoveryLink(hash: string): Promise<RecoveryLink> {

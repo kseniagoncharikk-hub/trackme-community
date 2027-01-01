@@ -38,3 +38,20 @@ describe('signing out without a network', () => {
     expect([...store.keys()]).toEqual([])
   })
 })
+
+describe('CAPTCHA', () => {
+  it('goes with every form the server protects, and a refusal is told apart', async () => {
+    vi.useRealTimers()
+    const sent: unknown[] = []
+    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+      sent.push((JSON.parse(String(init.body)) as { gotrue_meta_security?: unknown }).gotrue_meta_security)
+      return Response.json({ code: 400, error_code: 'captcha_failed', msg: 'captcha' }, { status: 400, headers: { 'x-supabase-api-version': '2024-01-01' } })
+    })
+    const remote = new SupabaseRemote('https://project.example', 'key')
+    const refused = { ok: false, error: 'captcha-failed' }
+    expect(await remote.signIn('a@example.com', 'secret1', 'one')).toEqual(refused)
+    expect(await remote.signUp('a@example.com', 'secret1', 'two')).toEqual(refused)
+    expect(await remote.requestPasswordReset('a@example.com', 'https://track.example/settings', 'three')).toBe('captcha-failed')
+    expect(sent).toEqual(['one', 'two', 'three'].map((captcha_token) => ({ captcha_token })))
+  })
+})

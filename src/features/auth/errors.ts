@@ -1,6 +1,7 @@
 import type { AuthError } from '@/stores/accountStore'
 
 export const AUTH_ERRORS: Record<AuthError, string> = {
+  'captcha-failed': 'Проверка не прошла. Дождитесь новой проверки и попробуйте ещё раз.',
   'invalid-credentials': 'Неверная почта или пароль.',
   'email-taken': 'Этот адрес уже зарегистрирован. Войдите с ним.',
   'weak-password': 'Слишком простой пароль: нужно не меньше 6 символов.',

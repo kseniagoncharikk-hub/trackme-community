@@ -36,14 +36,14 @@ interface AccountState {
   passwordResetFor: string | null
   load: () => Promise<void>
   /** Returns the error, or null once the email is on its way. */
-  requestPasswordReset: (email: string) => Promise<AuthError | null>
+  requestPasswordReset: (email: string, captchaToken?: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
   setNewPassword: (password: string) => Promise<AuthError | null>
   /** Not my address: back to the sign-in form, the link left unused. */
   cancelRecovery: () => Promise<void>
   /** Returns the error, or null on success (the app then restarts into the account). */
-  signIn: (email: string, password: string) => Promise<AuthError | null>
-  signUp: (email: string, password: string, name: string) => Promise<AuthError | null>
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<AuthError | null>
+  signUp: (email: string, password: string, name: string, captchaToken?: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
   resolveDeviceData: (keep: boolean) => Promise<AuthError | null>
   /** Leaves the other account's data alone: back to the sign-in form. */
@@ -89,8 +89,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   const guarded = async (run: () => Promise<AuthError | null>): Promise<AuthError | null> => {
     try {
       return await run()
-    } catch (error) {
-      console.error('Sign-in failed', error)
+    } catch {
       return navigator.onLine ? 'unknown' : 'network'
     }
   }
@@ -141,8 +140,8 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       }
     },
 
-    requestPasswordReset: (email) =>
-      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}/settings`)),
+    requestPasswordReset: (email, captchaToken) =>
+      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}/settings`, captchaToken)),
 
     setNewPassword: (password) =>
       guarded(async () => {
@@ -162,10 +161,10 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       set({ recovery: null })
     },
 
-    signIn: (email, password) => guarded(async () => afterAuth(await service.signIn(email.trim(), password))),
+    signIn: (email, password, captchaToken) => guarded(async () => afterAuth(await service.signIn(email.trim(), password, captchaToken))),
 
-    signUp: (email, password, name) =>
-      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim()))),
+    signUp: (email, password, name, captchaToken) =>
+      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim(), captchaToken))),
 
     resolveDeviceData: (keep) =>
       guarded(async () => {
