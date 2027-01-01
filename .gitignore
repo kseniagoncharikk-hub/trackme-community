@@ -1,6 +1,7 @@
 node_modules
 dist
 *.local
+*.local.wav
 .DS_Store
 tmp
 .vercel

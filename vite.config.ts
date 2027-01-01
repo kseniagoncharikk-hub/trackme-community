@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -7,6 +7,13 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
+
+/**
+ * The completion sound of the published site can't be redistributed with the source,
+ * so it lives in a git-ignored file. Without it the build uses the bundled complete.wav.
+ */
+const localCompleteSound = join(root, 'src/assets/sounds/complete.local.wav')
+const completeSound = existsSync(localCompleteSound) ? localCompleteSound : join(root, 'src/assets/sounds/complete.wav')
 
 function listFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -24,6 +31,9 @@ function serviceWorker(): Plugin {
     name: 'trackme-service-worker',
     apply: 'build',
     enforce: 'post',
+    buildStart() {
+      this.info(`completion sound: ${relative(root, completeSound)}`)
+    },
     generateBundle(_options, bundle) {
       const built = Object.keys(bundle).filter((f) => f !== 'index.html' && !f.endsWith('.map'))
       const publicFiles = listFiles(join(root, 'public')).map((f) => relative(join(root, 'public'), f))
@@ -89,7 +99,10 @@ export default defineConfig(({ mode }) => {
     preview: { host: '127.0.0.1', port: 4175, strictPort: true },
     plugins: [react(), tailwindcss(), serviceWorker(), apiFunctions()],
     resolve: {
-      alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+      alias: {
+        '@/assets/sounds/complete.wav': completeSound,
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
     },
   }
 })

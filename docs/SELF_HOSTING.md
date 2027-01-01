@@ -10,6 +10,10 @@ Local mode does not require infrastructure. For cloud evaluation, create a **new
 6. For MCP, set `TRACKME_MCP_URL` to your own HTTPS `/api/mcp` endpoint and optionally `TRACKME_CONNECTOR_OWNER_ID` to your dedicated test account. Register clients explicitly in `connector_clients` and enable the token hook from `008`. Update the **example** plugin manifest for your own OAuth client. The optional `009` dynamic authorization flow requires the corresponding Supabase Auth tables and a deliberate opt-in; its placeholder client ID is not a working client. Do not enable dynamic registration unless you have tested its consent and token constraints.
 7. Use the `public` schema only with RLS enabled. Apply your host's rate limits. Verify positive and negative permissions in an isolated environment, then test backup and restore before entering sensitive data.
 
+## Completion sound
+
+To build with your own completion sound, put it at `src/assets/sounds/complete.local.wav`. Git ignores this file, and the build log names the sound it used. Without it the bundled `complete.wav` is used.
+
 ## Updating a database that already has 010
 
 `011_invite_access.sql`, `012_owner_deletion.sql` and `013_profile_limits.sql` are separate files that can be applied to a database with data. Take a backup first and try them on a copy. Each runs in one transaction: on an error nothing of that file is applied. None deletes data; `012` gives shared spaces that already lost their owner to an editor, when there is one. The client from before these files keeps working with them, and the other way round.
