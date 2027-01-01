@@ -33,15 +33,19 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
   constructor(url: string, key: string) {
     this.storageKey = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`
     this.client = createClient(url, key, {
-      // The one redirect is the password reset link; the engine reads it itself.
+      // Redirects come from the reset and confirmation emails; the account store reads them itself.
       // Implicit flow: the link must work on another device than the one that asked for it.
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'implicit', storageKey: this.storageKey },
     })
   }
 
-  async signUp(email: string, password: string, captchaToken?: string): Promise<AuthOutcome> {
+  async signUp(email: string, password: string, name: string, captchaToken?: string): Promise<AuthOutcome> {
     try {
-      const { data, error } = await this.client.auth.signUp({ email, password, options: { captchaToken } })
+      const { data, error } = await this.client.auth.signUp({
+        email,
+        password,
+        options: { captchaToken, data: { name }, emailRedirectTo: confirmReturn() },
+      })
       if (error) return { ok: false, error: authError(error) }
       // No session means the project still requires confirming the email.
       if (!data.session || !data.user) return { ok: false, error: 'confirm-email' }
@@ -55,9 +59,19 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     try {
       const { data, error } = await this.client.auth.signInWithPassword({ email, password, options: { captchaToken } })
       if (error) return { ok: false, error: authError(error) }
-      return { ok: true, user: { id: data.user.id, email: data.user.email ?? email } }
+      const name: unknown = data.user.user_metadata.name
+      return { ok: true, user: { id: data.user.id, email: data.user.email ?? email, name: typeof name === 'string' && name ? name : undefined } }
     } catch (error) {
       return { ok: false, error: authError(error) }
+    }
+  }
+
+  async resendConfirmation(email: string, captchaToken?: string): Promise<AuthError | null> {
+    try {
+      const { error } = await this.client.auth.resend({ type: 'signup', email, options: { captchaToken, emailRedirectTo: confirmReturn() } })
+      return error ? authError(error) : null
+    } catch (error) {
+      return authError(error)
     }
   }
 
@@ -357,6 +371,9 @@ function isClaim(value: unknown): value is Claim {
   return typeof v.created === 'boolean' && typeof v.userId === 'string' && typeof v.spaceId === 'string'
 }
 
+/** The confirmation link returns to the front page; the reset one to the settings. */
+const confirmReturn = () => globalThis.location?.origin
+
 function authError(error: unknown): AuthError {
   if (isAuthRetryableFetchError(error) || error instanceof TypeError) return 'network'
   if (!isAuthApiError(error)) return 'unknown'
@@ -379,6 +396,8 @@ function authError(error: unknown): AuthError {
     case 'over_email_send_rate_limit':
     case 'over_request_rate_limit':
       return 'rate-limit'
+    case 'signup_disabled':
+      return 'signup-closed'
     case 'same_password':
       return 'same-password'
     case 'session_expired':

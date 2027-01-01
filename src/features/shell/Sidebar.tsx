@@ -6,6 +6,7 @@ import { useListsStore } from '@/stores/listsStore'
 import { useViewer } from '@/stores/sharingStore'
 import { useTasksStore } from '@/stores/tasksStore'
 import { SidebarItem } from '@/ui/SidebarItem'
+import { Brand } from '@/ui/Brand'
 import { ListsTree } from './ListsTree'
 import { SharedSection } from './SharedSection'
 import { TagsSection } from './TagsSection'
@@ -34,7 +35,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     >
       <div className="flex items-center justify-between pr-1 pb-6 pl-5">
         <span className="flex items-center gap-1">
-          <span className="text-[15px] leading-5 font-semibold tracking-[-0.01em]">TrackMe</span>
+          <Brand className="text-[15px] leading-5" />
           {/* On a phone the bell sits in the top bar, which stays visible. */}
           <Bell className="h-6 max-md:hidden" />
         </span>

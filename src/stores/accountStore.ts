@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { SignedOutError, type Account, type AuthError } from '@/data'
+import { emailLinkKind, RESET_PATH } from '@/lib/emailLink'
 import { onLocalChange, repositories } from './repositories'
 import { useCommentsStore } from './commentsStore'
 import { useListsStore } from './listsStore'
@@ -34,7 +35,11 @@ interface AccountState {
   recoveryError: AuthError | null
   /** The password was just reset: the sign-in form starts with this address. */
   passwordResetFor: string | null
+  /** Opened from a sign-up confirmation email: whether the link worked. */
+  confirmation: 'done' | 'failed' | null
   load: () => Promise<void>
+  /** Returns the error, or null once the confirmation email is on its way again. */
+  resendConfirmation: (email: string, captchaToken?: string) => Promise<AuthError | null>
   /** Returns the error, or null once the email is on its way. */
   requestPasswordReset: (email: string, captchaToken?: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
@@ -102,11 +107,15 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     return null
   }
 
-  /** A reset link brings the user back with tokens in the hash; they must not stay in the address bar. */
-  const openRecoveryLink = async () => {
+  /** An emailed link brings the user back with tokens in the hash; they must not stay in the address bar. */
+  const openEmailLink = async () => {
     const { hash, pathname, search } = window.location
-    if (!/access_token|error_code/.test(hash)) return
+    const kind = emailLinkKind(pathname, hash)
+    if (kind === 'none') return
     window.history.replaceState(window.history.state, '', pathname + search)
+    // The address is confirmed by now. Signing in stays the user's own step: a link sent by someone
+    // else must not pull this device into their account.
+    if (kind !== 'recovery') return set({ confirmation: kind === 'confirmed' ? 'done' : 'failed' })
     try {
       const link = await service.openRecoveryLink(hash)
       if (link.kind === 'ready') set({ recovery: { email: link.email } })
@@ -128,10 +137,11 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     recovery: null,
     recoveryError: null,
     passwordResetFor: null,
+    confirmation: null,
 
     load: async () => {
       if (get().loaded) return
-      await openRecoveryLink()
+      await openEmailLink()
       const account = await service.current()
       set({ account, loaded: true })
       if (account) {
@@ -140,8 +150,10 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       }
     },
 
+    resendConfirmation: (email, captchaToken) => guarded(() => service.resendConfirmation(email.trim(), captchaToken)),
+
     requestPasswordReset: (email, captchaToken) =>
-      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}/settings`, captchaToken)),
+      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}${RESET_PATH}`, captchaToken)),
 
     setNewPassword: (password) =>
       guarded(async () => {

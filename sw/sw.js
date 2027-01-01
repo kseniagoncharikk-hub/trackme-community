@@ -27,8 +27,10 @@ self.addEventListener('fetch', (event) => {
   if (new URL(request.url).origin !== self.location.origin) return
 
   if (request.mode === 'navigate') {
+    // Pages of their own, not the app: kept out of the cached shell below.
+    if (/^\/(privacy|terms)\/?$/.test(new URL(request.url).pathname)) return
     // Network first, so a fresh deploy shows up right away; the cached app
-    // shell when offline. Every route serves the same index.html.
+    // shell when offline. Every other route serves the same index.html.
     event.respondWith(
       fetch(request)
         .then((response) => {
