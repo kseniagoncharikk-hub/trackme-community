@@ -48,7 +48,7 @@ interface AccountState {
   cancelRecovery: () => Promise<void>
   /** Returns the error, or null on success (the app then restarts into the account). */
   signIn: (email: string, password: string, captchaToken?: string) => Promise<AuthError | null>
-  signUp: (email: string, password: string, name: string, captchaToken?: string) => Promise<AuthError | null>
+  signUp: (email: string, password: string, name: string, captchaToken?: string, termsVersion?: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
   resolveDeviceData: (keep: boolean) => Promise<AuthError | null>
   /** Leaves the other account's data alone: back to the sign-in form. */
@@ -175,8 +175,8 @@ export const useAccountStore = create<AccountState>()((set, get) => {
 
     signIn: (email, password, captchaToken) => guarded(async () => afterAuth(await service.signIn(email.trim(), password, captchaToken))),
 
-    signUp: (email, password, name, captchaToken) =>
-      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim(), captchaToken))),
+    signUp: (email, password, name, captchaToken, termsVersion) =>
+      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim(), captchaToken, termsVersion))),
 
     resolveDeviceData: (keep) =>
       guarded(async () => {

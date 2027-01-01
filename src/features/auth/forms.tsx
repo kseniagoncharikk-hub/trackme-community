@@ -10,6 +10,9 @@ import { Turnstile } from './Turnstile'
 const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim()
 const terms = import.meta.env.VITE_TERMS_URL?.trim()
 const privacy = import.meta.env.VITE_PRIVACY_URL?.trim()
+const termsVersion = import.meta.env.VITE_TERMS_VERSION?.trim()
+/** A build without its own terms asks for nothing. */
+const asksTerms = !!(terms && privacy && termsVersion)
 const tasksWord = (n: number) => pluralRu(n, ['задача', 'задачи', 'задач'])
 
 /** In front of the app until this device is signed in: there is no use without an account. */
@@ -98,6 +101,7 @@ function SignInForm({
   const [sentTo, setSentTo] = useState<string | null>(null)
   /** The confirmation screen follows a sign-up, or a sign-in to an account not confirmed yet. */
   const [newAccount, setNewAccount] = useState(false)
+  const [accepted, setAccepted] = useState(false)
   const [captchaToken, setCaptchaToken] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   const waitingForCaptcha = !!sitekey && !captchaToken
@@ -123,7 +127,7 @@ function SignInForm({
         ? await resendConfirmation(email, captchaToken)
         : mode === 'in'
           ? await signIn(email, password, captchaToken)
-          : await signUp(email, password, name || 'Я', captchaToken)
+          : await signUp(email, password, name || 'Я', captchaToken, asksTerms ? termsVersion : undefined)
     // On success the app restarts into the account; on a choice the section switches by itself.
     if (result || mode === 'reset' || mode === 'confirm') {
       if (result === 'confirm-email') {
@@ -188,11 +192,20 @@ function SignInForm({
               : `Если ${sentTo} зарегистрирован, письмо уже в пути. Откройте ссылку из него. Письма нет за пару минут — проверьте спам.`}
           </p>
         ) : null}
-        {mode === 'up' && terms && privacy ? (
-          <p className="text-ui text-ink-2">
-            Регистрируясь, вы принимаете <LegalLink href={terms}>пользовательское соглашение</LegalLink> и{' '}
-            <LegalLink href={privacy}>политику конфиденциальности</LegalLink>.
-          </p>
+        {mode === 'up' && asksTerms ? (
+          <label className="flex cursor-pointer items-start gap-2 text-ui text-ink-2">
+            <input
+              type="checkbox"
+              checked={accepted}
+              onChange={(e) => setAccepted(e.target.checked)}
+              required
+              className="mt-[3px] size-3.5 shrink-0 cursor-pointer accent-ink"
+            />
+            <span>
+              Мне есть 18 лет. Я принимаю <LegalLink href={terms}>пользовательское соглашение</LegalLink> и подтверждаю
+              ознакомление с <LegalLink href={privacy}>политикой конфиденциальности</LegalLink>.
+            </span>
+          </label>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Button type="submit" variant="solid" disabled={busy || waitingForCaptcha}>

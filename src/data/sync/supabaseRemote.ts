@@ -39,12 +39,12 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     })
   }
 
-  async signUp(email: string, password: string, name: string, captchaToken?: string): Promise<AuthOutcome> {
+  async signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<AuthOutcome> {
     try {
       const { data, error } = await this.client.auth.signUp({
         email,
         password,
-        options: { captchaToken, data: { name }, emailRedirectTo: confirmReturn() },
+        options: { captchaToken, data: { name, ...(termsVersion ? { terms_version: termsVersion } : {}) }, emailRedirectTo: confirmReturn() },
       })
       if (error) return { ok: false, error: authError(error) }
       // No session means the project still requires confirming the email.

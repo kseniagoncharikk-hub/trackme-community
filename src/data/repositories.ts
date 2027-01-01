@@ -128,7 +128,7 @@ export interface AccountService {
   /** False when the app was built without server settings: everything stays local. */
   readonly configured: boolean
   current(): Promise<Account | null>
-  signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult>
+  signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<SignInResult>
   signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult>
   /** Sends the confirmation email of a new account once more. */
   resendConfirmation(email: string, captchaToken?: string): Promise<AuthError | null>

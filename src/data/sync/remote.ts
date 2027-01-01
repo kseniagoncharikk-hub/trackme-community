@@ -41,7 +41,7 @@ export interface Claim {
 
 /** Everything the sync engine needs from the server; Supabase in the app, a fake in tests. */
 export interface Remote {
-  signUp(email: string, password: string, name: string, captchaToken?: string): Promise<AuthOutcome>
+  signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<AuthOutcome>
   resendConfirmation(email: string, captchaToken?: string): Promise<AuthError | null>
   signIn(email: string, password: string, captchaToken?: string): Promise<AuthOutcome>
   signOut(): Promise<void>
