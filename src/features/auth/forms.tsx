@@ -12,6 +12,7 @@ export function AuthScreen() {
   const account = useAccountStore((s) => s.account)
   const status = useAccountStore((s) => s.status)
   const pendingChoice = useAccountStore((s) => s.pendingChoice)
+  const otherAccount = useAccountStore((s) => s.otherAccount)
   const recovery = useAccountStore((s) => s.recovery)
   const recoveryError = useAccountStore((s) => s.recoveryError)
   const passwordResetFor = useAccountStore((s) => s.passwordResetFor)
@@ -20,7 +21,7 @@ export function AuthScreen() {
     <main className="h-full overflow-y-auto bg-paper px-4 pt-[calc(24px+env(safe-area-inset-top))] pb-[calc(48px+env(safe-area-inset-bottom))] md:px-12 md:pt-12">
       <div className="mx-auto max-w-[440px]">
         <div className="mb-12 text-[15px] leading-5 font-semibold tracking-[-0.01em] md:mb-16">TrackMe</div>
-        {window.location.pathname.startsWith('/invite/') && !recovery && !pendingChoice ? (
+        {window.location.pathname.startsWith('/invite/') && !recovery && !pendingChoice && !otherAccount ? (
           <p className="mb-8 border-l-2 border-rule-strong pl-3">
             Вас пригласили в общий список TrackMe. Войдите или зарегистрируйтесь с той почтой, на которую пришло приглашение.
           </p>
@@ -29,6 +30,8 @@ export function AuthScreen() {
           <NewPasswordForm email={recovery.email} />
         ) : pendingChoice ? (
           <DeviceChoice deviceTasks={pendingChoice.deviceTasks} />
+        ) : otherAccount ? (
+          <OtherAccount {...otherAccount} />
         ) : (
           <SignInForm
             email={account?.email ?? passwordResetFor ?? undefined}
@@ -303,3 +306,51 @@ function DeviceChoice({ deviceTasks }: { deviceTasks: number }) {
   )
 }
 
+/** The device holds someone else's account with unsent changes: they are theirs, so only dropped or left. */
+function OtherAccount({ email, unsent }: { email: string; unsent: number }) {
+  const resolve = useAccountStore((s) => s.resolveDeviceData)
+  const cancel = useAccountStore((s) => s.cancelSignIn)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirmDrop, setConfirmDrop] = useState(false)
+
+  const drop = async () => {
+    setBusy(true)
+    setError(null)
+    const result = await resolve(false)
+    // On success the app restarts; otherwise let the user try again.
+    if (result) {
+      setError(AUTH_ERRORS[result])
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel
+      title="Другой аккаунт"
+      hint={`На этом устройстве остались данные аккаунта ${email}. Не отправлено изменений: ${unsent}. Чтобы сохранить их, вернитесь и войдите в ${email}.`}
+    >
+      <div className="flex flex-wrap gap-2">
+        <Button variant="solid" disabled={busy} onClick={() => void cancel()}>
+          Вернуться ко входу
+        </Button>
+        <Button disabled={busy} onClick={() => setConfirmDrop(true)}>
+          Удалить и войти
+        </Button>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-ui font-medium">
+          {error}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={confirmDrop}
+        title="Удалить данные другого аккаунта?"
+        description={`Неотправленные изменения ${email} пропадут навсегда. Всё, что уже синхронизировано, останется в том аккаунте.`}
+        confirmLabel="Удалить и войти"
+        onOpenChange={setConfirmDrop}
+        onConfirm={() => void drop()}
+      />
+    </Panel>
+  )
+}

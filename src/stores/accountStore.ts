@@ -26,6 +26,8 @@ interface AccountState {
   lastSyncedAt: Date | null
   /** Signed in, waiting for the user to decide about this device's own tasks. */
   pendingChoice: { deviceTasks: number } | null
+  /** Signed in, but the device holds another account with changes that were never sent. */
+  otherAccount: { email: string; unsent: number } | null
   /** Opened from a password reset email: the form for a new password shows. */
   recovery: { email: string } | null
   /** The reset link didn't work; the form for a new link shows with this error. */
@@ -44,6 +46,8 @@ interface AccountState {
   signUp: (email: string, password: string, name: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
   resolveDeviceData: (keep: boolean) => Promise<AuthError | null>
+  /** Leaves the other account's data alone: back to the sign-in form. */
+  cancelSignIn: () => Promise<void>
   syncNow: () => Promise<void>
   pendingChanges: () => Promise<number>
   signOut: () => Promise<void>
@@ -94,6 +98,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   const afterAuth = (result: Awaited<ReturnType<typeof service.signIn>>): AuthError | null => {
     if (result.ok === false) return result.error
     if (result.ok === 'choose') set({ pendingChoice: { deviceTasks: result.deviceTasks } })
+    else if (result.ok === 'other-account') set({ otherAccount: { email: get().account?.email ?? '', unsent: result.unsent } })
     else restart()
     return null
   }
@@ -120,6 +125,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     status: 'idle',
     lastSyncedAt: null,
     pendingChoice: null,
+    otherAccount: null,
     recovery: null,
     recoveryError: null,
     passwordResetFor: null,
@@ -164,13 +170,25 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     resolveDeviceData: (keep) =>
       guarded(async () => {
         await service.resolveDeviceData(keep)
-        set({ pendingChoice: null })
+        set({ pendingChoice: null, otherAccount: null })
         restart()
         return null
       }),
 
+    cancelSignIn: async () => {
+      try {
+        await service.cancelSignIn()
+      } catch (error) {
+        console.error('Leaving the sign-in failed', error)
+      }
+      set({ otherAccount: null })
+    },
+
     syncNow: async () => {
-      if (!get().account || get().status === 'signed-out') return
+      const { account, status } = get()
+      if (!account || status === 'signed-out') return
+      // Another tab signed out or changed the account: this one still shows the old account's data.
+      if ((await service.current())?.userId !== account.userId) return restart(false)
       set({ status: 'syncing' })
       try {
         const { pulled } = await service.sync()

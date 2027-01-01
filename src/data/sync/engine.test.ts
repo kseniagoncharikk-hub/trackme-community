@@ -458,3 +458,87 @@ describe('password reset', () => {
   })
 })
 
+
+describe('a browser used by two people', () => {
+  /** Alice's browser, her session dropped by the server; Boris has an account of his own. */
+  async function expired() {
+    const server = new FakeServer()
+    const boris = await device(server)
+    await boris.account.signUp('b@example.com', 'secret1', 'Борис')
+    await boris.reload()
+    const shared = await device(server)
+    await shared.account.signUp('a@example.com', 'secret1', 'Алиса')
+    await shared.reload()
+    const inbox = await shared.repos.lists.ensureInbox()
+    const add = (title: string) =>
+      shared.repos.tasks.create({ title, notes: '', listId: inbox.id, status: 'active', priority: 0, tags: [], order: 0 })
+    await add('Алисино')
+    await shared.account.sync()
+    const db = new TrackMeDB(shared.dbName)
+    await db.calendars.put({ id: 'c1', name: 'Алисин', host: 'calendar.google.com', ics: 'BEGIN:VCALENDAR' })
+    db.close()
+    shared.remote.expireSession()
+    return { server, boris, shared, add }
+  }
+  const cloud = (server: FakeServer, title: string) => [...server.records.values()].filter((r) => r.data?.title === title)
+
+  it('never offers one account’s tasks to another', async () => {
+    const { server, boris, shared } = await expired()
+    expect(await shared.account.signIn('b@example.com', 'secret1')).toEqual({ ok: true })
+    await shared.reload()
+    expect(await titles(shared)).toEqual([])
+    expect(await shared.repos.calendars.cached()).toEqual([])
+    await boris.account.sync()
+    expect(await titles(boris)).toEqual([])
+    expect(cloud(server, 'Алисино')).toHaveLength(1)
+  })
+
+  it('a new account does not take over the identity left on the device', async () => {
+    const { server, shared } = await expired()
+    expect(await shared.account.signUp('c@example.com', 'secret1', 'Вера')).toEqual({ ok: true })
+    const { user } = await shared.reload()
+    expect(server.profiles.filter((p) => p.id === user.id)).toHaveLength(1)
+    expect(await titles(shared)).toEqual([])
+  })
+
+  it('asks before dropping unsent changes, and can only drop or leave them', async () => {
+    const { server, shared, add } = await expired()
+    await add('Не отправлено')
+    expect(await shared.account.signIn('b@example.com', 'secret1')).toEqual({ ok: 'other-account', unsent: 1 })
+    await expect(shared.account.resolveDeviceData(true)).rejects.toThrow()
+    await shared.account.cancelSignIn()
+    expect(shared.remote.authId).toBeNull()
+    expect(await titles(shared)).toEqual(['Алисино', 'Не отправлено'])
+
+    // Alice comes back: her change goes out.
+    expect(await shared.account.signIn('a@example.com', 'secret1')).toEqual({ ok: true })
+    expect(cloud(server, 'Не отправлено')).toHaveLength(1)
+
+    shared.remote.expireSession()
+    await add('Ещё одно')
+    await shared.account.signIn('b@example.com', 'secret1')
+    await shared.account.resolveDeviceData(false)
+    await shared.reload()
+    expect(await titles(shared)).toEqual([])
+    expect(cloud(server, 'Ещё одно')).toEqual([])
+    expect(await shared.account.current()).toMatchObject({ email: 'b@example.com' })
+  })
+
+  it('a download in another tab does not bring the tasks back after signing out', async () => {
+    const { server, shared } = await expired()
+    await shared.account.signIn('a@example.com', 'secret1')
+    for (const r of server.records.values()) r.updated_at = new Date(Date.now() + 1000).toISOString()
+    const remote = new FakeRemote(server)
+    remote.authId = shared.remote.authId
+    const tab = createRepositories(() => ({ spaceId: '', userId: '' }), { dbName: shared.dbName, remote })
+    const pull = remote.pull.bind(remote)
+    vi.spyOn(remote, 'pull').mockImplementation(async (spaceId) => {
+      const rows = await pull(spaceId, null)
+      await shared.account.signOut()
+      return rows
+    })
+    await expect(tab.account.sync()).rejects.toThrow(SignedOutError)
+    expect(await titles(shared)).toEqual([])
+    expect(await shared.account.current()).toBeNull()
+  })
+})

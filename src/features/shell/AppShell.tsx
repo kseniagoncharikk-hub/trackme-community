@@ -30,7 +30,7 @@ export function AppShell() {
     if (!s.loaded) return 'loading'
     // Only an account opens the app. Checked on the device, so it works offline once signed in.
     const signedIn = s.account !== null && s.status !== 'signed-out'
-    return !signedIn || s.recovery || s.pendingChoice ? 'auth' : 'open'
+    return !signedIn || s.recovery || s.pendingChoice || s.otherAccount ? 'auth' : 'open'
   })
   const linkError = useAccountStore((s) => (s.account ? s.recoveryError : null))
 

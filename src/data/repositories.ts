@@ -97,6 +97,11 @@ export type SignInResult =
   | { ok: true }
   /** Signed in, but this device has its own tasks: the caller asks what to do and calls `resolveDeviceData`. */
   | { ok: 'choose'; deviceTasks: number }
+  /**
+   * The device still holds another account, with changes its server never got. They can't go into
+   * this one: `resolveDeviceData(false)` drops them and signs in, `cancelSignIn` leaves them alone.
+   */
+  | { ok: 'other-account'; unsent: number }
   | { ok: false; error: AuthError }
 
 export interface SyncResult {
@@ -125,6 +130,8 @@ export interface AccountService {
   signIn(email: string, password: string): Promise<SignInResult>
   /** After `choose`: add this device's tasks to the account, or drop them. */
   resolveDeviceData(keep: boolean): Promise<void>
+  /** After `other-account`: back to the sign-in form, the device's account untouched. */
+  cancelSignIn(): Promise<void>
   /** Changes made here that the server doesn't have yet. */
   pendingChanges(): Promise<number>
   /** Sends what's pending, then fetches what others changed. */
