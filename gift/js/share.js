@@ -1,6 +1,9 @@
 // Saving and passing on. Every path has a fallback that needs no permission and no account.
+import * as tg from './telegram.js'
+
 const host = () => window.giftHost ?? {}
-export const shareUrl = () => host().shareUrl ?? `${location.origin}${location.pathname}`
+const app = document.querySelector('meta[name="gift:telegram-app"]')?.content // https://t.me/<bot>/<app>
+export const shareUrl = () => host().shareUrl ?? ((tg.mini && app) || `${location.origin}${location.pathname}`)
 const TITLE = 'Загляни под ёлку'
 const inTelegram = () => 'TelegramWebviewProxy' in window || 'TelegramWebview' in window || /Telegram/i.test(navigator.userAgent)
 const touch = () => matchMedia('(pointer: coarse)').matches
@@ -24,6 +27,8 @@ const aborted = (e) => e?.name === 'AbortError'
 /** → 'done' | 'cancelled' | 'manual' (show the picture for a long press) */
 export async function save(card) {
   const file = await png(card)
+  const asked = tg.download(new URL(`cards/${card.id}.png`, location.href.split('#')[0]).href, file.name)
+  if (asked) return asked
   if (host().save) return (await host().save(file)) ? 'done' : 'manual'
   if (touch() && canShare({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return 'done' } catch (e) { if (aborted(e)) return 'cancelled' }

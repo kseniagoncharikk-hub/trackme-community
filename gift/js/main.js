@@ -3,6 +3,7 @@ import { ENTER_MS, OPEN_MS, anchors, ui } from './timeline.js'
 import { Renderer } from './renderer.js'
 import { pick } from './deck.js'
 import * as share from './share.js'
+import * as tg from './telegram.js'
 
 const $ = (id) => document.getElementById(id)
 const root = document.documentElement, stage = $('stage'), canvas = $('scene')
@@ -49,7 +50,7 @@ function paint() {
   $('card').style.opacity = reduced || !gl ? ok.cardShadow : landed ? 1 : 0
   $('cardShadow').style.opacity = ok.cardShadow
   if (gl && !(landed && reduced)) gl.render(t, film, reduced ? [0, 0] : ptr)
-  if (landed && state === 'opening') { setState('card'); announce(card.text) }
+  if (landed && state === 'opening') { setState('card'); tg.tap('soft'); announce(card.text) }
   return state === 'card' && landed
 }
 function frame(time) {
@@ -94,14 +95,14 @@ async function open() {
   queued = false; setState('waiting')
   if (!card) prepare()
   await Promise.race([Promise.allSettled([ready, second]), new Promise((r) => setTimeout(r, 4000))])
-  setState('opening'); a.open = now; navigator.vibrate?.(12); wake()
+  setState('opening'); a.open = now; if (!tg.tap('heavy')) navigator.vibrate?.(12); tg.stopMotion(); aim = 0; wake()
   share.png(card).catch(() => {})
 }
 function again() {
   if (state !== 'card') return
   $('sheet').close?.()
   a = { start: -1e5, leave: now - 60, open: 1e9 }
-  prepare(); setState('leaving'); wake()
+  prepare(); setState('leaving'); listen(); wake()
   const wait = () => { if (now - a.leave < (calm.matches ? CALM.leave : ENTER_MS)) return requestAnimationFrame(wait); if (state === 'leaving') { setState('gift'); if (queued) open() } }
   later(wait)
 }
@@ -111,27 +112,31 @@ const safeStorage = () => { try { return localStorage } catch { return { getItem
 
 // --- Shake ----------------------------------------------------------------------------------
 let listening = false, prev = null, hits = []
-function onMotion(e) {
-  const g = e.accelerationIncludingGravity
-  if (!g || g.x === null) return
+const onMotion = (e) => feel(e.accelerationIncludingGravity)
+function feel(g) {
+  if (!g || g.x == null || !'gift leaving'.includes(state)) return
   const v = [g.x, g.y, g.z]
   if (prev) {
     const jerk = Math.hypot(v[0] - prev[0], v[1] - prev[1], v[2] - prev[2])
-    aim = clamp(aim * 0.9 + (v[0] - prev[0]) * 0.02, -1, 1)
-    if (jerk > 13) { const t = performance.now(); hits = hits.filter((h) => t - h < 700); if (!hits.length || t - hits.at(-1) > 70) hits.push(t); if (hits.length > 2) { hits = []; if (state === 'gift') open() } }
+    aim = clamp(aim * 0.9 + (v[0] - prev[0]) * 0.045, -1, 1)
+    if (jerk > 13) { const t = performance.now(); hits = hits.filter((h) => t - h < 700); if (!hits.length || t - hits.at(-1) > 70) { hits.push(t); if (state === 'gift') tg.tap('light') } if (hits.length > 2) { hits = []; if (state === 'gift') open() } }
   }
   prev = v
 }
 const asks = () => typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function'
 function listen(granted) {
   // Called from the first tap. iOS needs its own question, and that waits for «Потряси подарок».
+  if (tg.motion(feel, () => listen2(granted))) return
+  listen2(granted)
+}
+function listen2(granted) {
   if (listening || typeof DeviceMotionEvent === 'undefined' || (asks() && !granted)) return
   listening = true; addEventListener('devicemotion', onMotion)
 }
 let asking = false
 async function shake() {
   if (state !== 'gift' || asking) return
-  if (!asks() || listening) return open()
+  if (tg.mini || !asks() || listening) return open()
   asking = true
   const answer = await DeviceMotionEvent.requestPermission().catch(() => 'denied')
   asking = false
@@ -158,6 +163,7 @@ async function onPass() {
 const failed = () => { $('sheetNote').textContent = 'Не получилось. Скопируй ссылку' }
 
 // --- Wiring ---------------------------------------------------------------------------------
+tg.start()
 const capture = location.hash === '#capture'
 function layout() {
   const w = stage.clientWidth, h = stage.clientHeight
@@ -174,6 +180,7 @@ calm.addEventListener?.('change', () => wake())
 stage.addEventListener('click', (e) => { if (e.target.closest('button,a,dialog')) return; if (state === 'tree') peek(); else if (state === 'gift' || state === 'leaving') open() })
 $('peek').onclick = peek; $('open').onclick = open; $('shake').onclick = shake; $('again').onclick = again
 $('save').onclick = onSave; $('pass').onclick = onPass
+$('tg').onclick = (e) => { if (tg.openLink(share.telegramUrl())) e.preventDefault() }
 $('viaLink').onclick = () => share.shareLink().catch(failed)
 $('viaCard').onclick = () => share.shareCard(card).catch(failed)
 $('copy').onclick = async () => { $('sheetNote').textContent = (await share.copy($('url'))) ? 'Ссылка скопирована' : 'Выдели ссылку и скопируй' }

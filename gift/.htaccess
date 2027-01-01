@@ -1,0 +1,18 @@
+AddType image/webp .webp
+AddType font/woff2 .woff2
+AddType text/javascript .js
+<IfModule mod_deflate.c>
+AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript
+</IfModule>
+<IfModule mod_headers.c>
+<FilesMatch "\.(webp|png|jpg|woff2)$">
+Header set Cache-Control "public, max-age=2592000"
+</FilesMatch>
+<FilesMatch "^0[1-8]-.*\.png$">
+Header set Content-Disposition "attachment"
+Header set Access-Control-Allow-Origin "https://web.telegram.org"
+</FilesMatch>
+<FilesMatch "\.(html|css|js)$">
+Header set Cache-Control "no-cache"
+</FilesMatch>
+</IfModule>

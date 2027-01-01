@@ -40,7 +40,7 @@ function gift(t, a, ptr) {
     [
       0.03 * Math.sin(s * 0.9) * calm + 0.25 * (1 - k) - 0.05 * hit,
       0.09 * Math.sin(s * 0.62) * calm + 0.16 * ptr * calm - 0.42 * (1 - k) - 0.24 * wind + 0.15 * hit,
-      0.032 * Math.sin(s * 0.95) * calm - 0.4 * (1 - k) - 0.2 * wind + 0.21 * hit,
+      0.032 * Math.sin(s * 0.95) * calm - 0.13 * ptr * calm - 0.4 * (1 - k) - 0.2 * wind + 0.21 * hit,
     ],
     [1 + 0.075 * squash - 0.05 * stretch, 1 - 0.15 * squash + 0.1 * stretch, 1],
   )
