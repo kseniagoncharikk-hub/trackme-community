@@ -1,9 +1,10 @@
-import { clamp, smooth } from './math.js'
-import { ENTER_MS, OPEN_MS, anchors, ui } from './timeline.js'
-import { Renderer } from './renderer.js'
-import { pick } from './deck.js'
-import * as share from './share.js'
-import * as tg from './telegram.js'
+import { clamp, smooth } from './math.js?v=641e3093'
+import { ENTER_MS, OPEN_MS, anchors, ui } from './timeline.js?v=641e3093'
+import { Renderer } from './renderer.js?v=641e3093'
+import { pick } from './deck.js?v=641e3093'
+import * as share from './share.js?v=641e3093'
+import * as tg from './telegram.js?v=641e3093'
+import { shaker } from './shake.js?v=641e3093'
 
 const $ = (id) => document.getElementById(id)
 const root = document.documentElement, stage = $('stage'), canvas = $('scene')
@@ -111,23 +112,24 @@ const announce = (text) => { $('live').textContent = text }
 const safeStorage = () => { try { return localStorage } catch { return { getItem: () => null, setItem() {} } } }
 
 // --- Shake ----------------------------------------------------------------------------------
-let listening = false, prev = null, hits = []
+let listening = false, sensed = false
+const shaken = shaker()
 const onMotion = (e) => feel(e.accelerationIncludingGravity)
 function feel(g) {
-  if (!g || g.x == null || !'gift leaving'.includes(state)) return
-  const v = [g.x, g.y, g.z]
-  if (prev) {
-    const jerk = Math.hypot(v[0] - prev[0], v[1] - prev[1], v[2] - prev[2])
-    aim = clamp(aim * 0.9 + (v[0] - prev[0]) * 0.045, -1, 1)
-    if (jerk > 13) { const t = performance.now(); hits = hits.filter((h) => t - h < 700); if (!hits.length || t - hits.at(-1) > 70) { hits.push(t); if (state === 'gift') tg.tap('light') } if (hits.length > 2) { hits = []; if (state === 'gift') open() } }
-  }
-  prev = v
+  if (!g || g.x == null) return
+  sensed = true
+  if (state !== 'gift' && state !== 'leaving') return
+  const { sway, hit, done } = shaken(g, performance.now())
+  aim = clamp(aim * 0.8 + sway * 0.03, -1, 1)
+  if (state !== 'gift') return
+  if (hit) tg.tap('light')
+  if (done) open()
 }
 const asks = () => typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function'
 function listen(granted) {
   // Called from the first tap. iOS needs its own question, and that waits for «Потряси подарок».
-  if (tg.motion(feel, () => listen2(granted))) return
-  listen2(granted)
+  if (!tg.motion(feel, () => listen2(granted))) return listen2(granted)
+  setTimeout(() => { if (!sensed) listen2(granted) }, 800) // Telegram stayed silent: use the browser's sensor
 }
 function listen2(granted) {
   if (listening || typeof DeviceMotionEvent === 'undefined' || (asks() && !granted)) return
@@ -136,11 +138,11 @@ function listen2(granted) {
 let asking = false
 async function shake() {
   if (state !== 'gift' || asking) return
-  if (tg.mini || !asks() || listening) return open()
+  if (sensed || !asks() || listening) return open()
   asking = true
   const answer = await DeviceMotionEvent.requestPermission().catch(() => 'denied')
   asking = false
-  if (answer === 'granted') { listen(true); announce('Теперь потряси телефон') } else open()
+  if (answer === 'granted') { listen2(true); announce('Теперь потряси телефон') } else open()
 }
 
 // --- Passing on -----------------------------------------------------------------------------

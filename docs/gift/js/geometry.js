@@ -2,8 +2,8 @@
 // Every vertex is un-projected along the camera ray through its own pixel: at rest the picture
 // is the original art exactly, and once a layer turns, its faces part like a real box.
 // Vertex: position 3, normal 3, texture 3 (u·w, v·w, w), extra 3.
-import { clamp, mix, point } from './math.js'
-import { untie } from './timeline.js'
+import { clamp, mix, point } from './math.js?v=641e3093'
+import { untie } from './timeline.js?v=641e3093'
 
 export const STRIDE = 12, D = 11
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]

@@ -1,9 +1,9 @@
 // Raw WebGL, no library. One shader, eight layers.
 // Order is front to back: the sharp object is accumulated over the shutter (motion blur, lens
 // blur and antialiasing in one go), then echoes and the shadow are composited *under* it.
-import * as geo from './geometry.js'
-import { mix, mul, point, smooth, trs } from './math.js'
-import * as tl from './timeline.js'
+import * as geo from './geometry.js?v=641e3093'
+import { mix, mul, point, smooth, trs } from './math.js?v=641e3093'
+import * as tl from './timeline.js?v=641e3093'
 
 const VS = `
 attribute vec3 aP, aN, aQ, aX;

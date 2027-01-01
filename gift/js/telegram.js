@@ -19,7 +19,10 @@ function post(type, data = {}) {
 
 export function start() {
   if (!mini) return
+  // Clients answer under different names: Android calls Telegram.WebView, the iPhone app calls TelegramGameProxy.
   window.Telegram = { ...window.Telegram, WebView: { ...window.Telegram?.WebView, receiveEvent: receive } }
+  window.TelegramGameProxy = { ...window.TelegramGameProxy, receiveEvent: receive }
+  window.TelegramGameProxy_receiveEvent = receive
   addEventListener('message', (e) => {
     if (e.source !== window.parent || e.origin !== 'https://web.telegram.org') return
     try { const m = JSON.parse(e.data); receive(m.eventType, m.eventData) } catch { /* not ours */ }

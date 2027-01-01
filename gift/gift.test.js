@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { CARDS, pick } from './js/deck.js'
+import { shaker } from './js/shake.js'
 import { OPEN_MS, anchors, body, card, lid, ui } from './js/timeline.js'
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) } }
@@ -36,5 +37,20 @@ describe('timeline', () => {
   })
   it('shows one set of controls at a time', () => {
     for (let t = 0; t < 8000; t += 10) { const u = ui(t, a); expect([u.first, u.second, u.third].filter((v) => v > 0.5).length).toBeLessThan(2) }
+  })
+})
+
+describe('shake', () => {
+  // Two seconds of a phone held upright; `move` gives the sideways acceleration at a time in seconds.
+  const felt = (move, step = 40) => { const s = shaker(); let done = 0; for (let t = 0; t < 2000; t += step) if (s({ x: move(t / 1000), y: 9.8, z: 0 }, t).done) done++; return done > 0 }
+  const swing = (size, hz) => (t) => size * Math.sin(2 * Math.PI * hz * t)
+  it('feels gentle and hard shakes at the rates phones really send', () => {
+    for (const step of [20, 40, 60]) for (const hz of [2.5, 3.5, 5]) for (const size of [10, 15, 30]) expect(felt(swing(size, hz), step), `${size} ${hz} ${step}`).toBe(true)
+  })
+  it('ignores a calm hand, a walk, one knock and a turn of the phone', () => {
+    expect(felt(swing(0.5, 8))).toBe(false)
+    expect(felt(swing(4, 2))).toBe(false)
+    expect(felt((t) => (t > 1 && t < 1.1 ? 20 : 0))).toBe(false)
+    expect(felt((t) => 9.8 * Math.min(1, Math.max(0, t - 0.5)))).toBe(false)
   })
 })

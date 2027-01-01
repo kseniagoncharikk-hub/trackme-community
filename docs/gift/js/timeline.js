@@ -1,6 +1,6 @@
 // The whole film as pure functions of time. Nothing here keeps state, so echoes and
 // motion blur are simply the same scene asked about a slightly earlier moment.
-import { about, bump, clamp, inCubic, inOut, mix, mul, outCubic, outQuint, ramp, settle, smooth, trs } from './math.js'
+import { about, bump, clamp, inCubic, inOut, mix, mul, outCubic, outQuint, ramp, settle, smooth, trs } from './math.js?v=641e3093'
 
 const NEVER = 1e9
 export const OPEN_MS = 1800

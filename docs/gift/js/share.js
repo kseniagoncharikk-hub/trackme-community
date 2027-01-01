@@ -1,5 +1,5 @@
 // Saving and passing on. Every path has a fallback that needs no permission and no account.
-import * as tg from './telegram.js'
+import * as tg from './telegram.js?v=641e3093'
 
 const host = () => window.giftHost ?? {}
 const app = document.querySelector('meta[name="gift:telegram-app"]')?.content // https://t.me/<bot>/<app>
