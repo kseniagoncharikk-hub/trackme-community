@@ -1,0 +1,305 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { pluralRu } from '@/lib/plural'
+import { useAccountStore, type AuthError } from '@/stores/accountStore'
+import { Button } from '@/ui/Button'
+import { ConfirmDialog } from '@/ui/ConfirmDialog'
+import { AUTH_ERRORS } from './errors'
+
+const tasksWord = (n: number) => pluralRu(n, ['задача', 'задачи', 'задач'])
+
+/** In front of the app until this device is signed in: there is no use without an account. */
+export function AuthScreen() {
+  const account = useAccountStore((s) => s.account)
+  const status = useAccountStore((s) => s.status)
+  const pendingChoice = useAccountStore((s) => s.pendingChoice)
+  const recovery = useAccountStore((s) => s.recovery)
+  const recoveryError = useAccountStore((s) => s.recoveryError)
+  const passwordResetFor = useAccountStore((s) => s.passwordResetFor)
+
+  return (
+    <main className="h-full overflow-y-auto bg-paper px-4 pt-[calc(24px+env(safe-area-inset-top))] pb-[calc(48px+env(safe-area-inset-bottom))] md:px-12 md:pt-12">
+      <div className="mx-auto max-w-[440px]">
+        <div className="mb-12 text-[15px] leading-5 font-semibold tracking-[-0.01em] md:mb-16">TrackMe</div>
+        {window.location.pathname.startsWith('/invite/') && !recovery && !pendingChoice ? (
+          <p className="mb-8 border-l-2 border-rule-strong pl-3">
+            Вас пригласили в общий список TrackMe. Войдите или зарегистрируйтесь с той почтой, на которую пришло приглашение.
+          </p>
+        ) : null}
+        {recovery ? (
+          <NewPasswordForm email={recovery.email} />
+        ) : pendingChoice ? (
+          <DeviceChoice deviceTasks={pendingChoice.deviceTasks} />
+        ) : (
+          <SignInForm
+            email={account?.email ?? passwordResetFor ?? undefined}
+            expired={!!account && status === 'signed-out'}
+            linkError={recoveryError}
+            justReset={passwordResetFor !== null}
+          />
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Panel({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <section>
+      <header className="border-b border-rule-strong pb-4">
+        <h1 className="text-display-s md:text-display">{title}</h1>
+      </header>
+      <p className="mt-4 max-w-[44ch] text-ink-2">{hint}</p>
+      <div className="mt-6">{children}</div>
+    </section>
+  )
+}
+
+type FormMode = 'in' | 'up' | 'reset'
+
+const TITLES: Record<FormMode, string> = { in: 'Вход', up: 'Регистрация', reset: 'Новый пароль' }
+
+function SignInForm({
+  email: knownEmail,
+  expired,
+  linkError,
+  justReset,
+}: {
+  email?: string
+  expired: boolean
+  linkError: AuthError | null
+  justReset: boolean
+}) {
+  const signIn = useAccountStore((s) => s.signIn)
+  const signUp = useAccountStore((s) => s.signUp)
+  const requestPasswordReset = useAccountStore((s) => s.requestPasswordReset)
+  const [mode, setMode] = useState<FormMode>(linkError ? 'reset' : 'in')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState(knownEmail ?? '')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(linkError ? AUTH_ERRORS[linkError] : null)
+  const [sentTo, setSentTo] = useState<string | null>(null)
+
+  const switchTo = (next: FormMode) => {
+    setMode(next)
+    setError(null)
+    setSentTo(null)
+  }
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    if (mode === 'reset') {
+      const result = await requestPasswordReset(email)
+      setBusy(false)
+      if (result) setError(AUTH_ERRORS[result])
+      else setSentTo(email.trim())
+      return
+    }
+    const result = mode === 'in' ? await signIn(email, password) : await signUp(email, password, name || 'Я')
+    // On success the app restarts into the account; on a choice the section switches by itself.
+    if (result) {
+      setError(AUTH_ERRORS[result])
+      setBusy(false)
+    }
+  }
+
+  const hint =
+    mode === 'reset'
+      ? 'Пришлём письмо со ссылкой. Она откроет трекер, и там можно задать новый пароль. Ссылку можно открыть на любом устройстве.'
+      : justReset && mode === 'in'
+        ? 'Пароль изменён. Войдите с новым паролем.'
+        : expired
+          ? 'Сервер просит войти заново. Задачи на устройстве целы и отправятся после входа.'
+          : mode === 'in'
+            ? 'Войдите, чтобы открыть свои задачи. Они будут на всех устройствах, где вы вошли.'
+            : 'Почта и пароль. Если сервер запрашивает подтверждение, перейдите по ссылке из письма.'
+
+  const label = expired && mode === 'in' ? 'Войдите снова' : TITLES[mode]
+
+  return (
+    <Panel title={label} hint={hint}>
+      <form onSubmit={(e) => void submit(e)} className="flex w-full flex-col gap-3">
+        {mode === 'up' ? (
+          <Field label="Имя" value={name} onChange={setName} autoComplete="name" placeholder="Как вас называть" />
+        ) : null}
+        <Field label="Почта" type="email" value={email} onChange={setEmail} autoComplete="email" required />
+        {mode !== 'reset' ? (
+          <Field
+            label="Пароль"
+            type="password"
+            value={password}
+            onChange={setPassword}
+            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            placeholder={mode === 'up' ? 'не меньше 6 символов' : undefined}
+            required
+          />
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-ui font-medium">
+            {error}
+          </p>
+        ) : null}
+        {sentTo ? (
+          <p role="status" className="text-ui">
+            Если {sentTo} зарегистрирован, письмо уже в пути. Откройте ссылку из него. Письма нет за пару минут — проверьте спам.
+          </p>
+        ) : null}
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button type="submit" variant="solid" disabled={busy}>
+            {busy ? 'Минутку…' : mode === 'in' ? 'Войти' : mode === 'up' ? 'Зарегистрироваться' : sentTo ? 'Прислать ещё раз' : 'Прислать ссылку'}
+          </Button>
+          {mode === 'in' ? <TextButton onClick={() => switchTo('reset')}>Забыли пароль?</TextButton> : null}
+          {mode === 'reset' ? <TextButton onClick={() => switchTo('in')}>Вспомнили? Вход</TextButton> : null}
+        </div>
+        {!expired && mode !== 'reset' ? (
+          <div>
+            <TextButton onClick={() => switchTo(mode === 'in' ? 'up' : 'in')}>
+              {mode === 'in' ? 'Нет аккаунта? Регистрация' : 'Уже есть аккаунт? Вход'}
+            </TextButton>
+          </div>
+        ) : null}
+      </form>
+    </Panel>
+  )
+}
+
+function NewPasswordForm({ email }: { email: string }) {
+  const setNewPassword = useAccountStore((s) => s.setNewPassword)
+  const cancelRecovery = useAccountStore((s) => s.cancelRecovery)
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    const result = await setNewPassword(password)
+    // On success the app restarts into the account, or asks about this device's tasks.
+    if (result) {
+      setError(AUTH_ERRORS[result])
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel title="Новый пароль" hint={`Для аккаунта ${email}. Проверьте, что адрес ваш: после сохранения войдите с новым паролем.`}>
+      <form onSubmit={(e) => void submit(e)} className="flex w-full flex-col gap-3">
+        {/* Lets password managers file the new password under the right account. */}
+        <input type="email" value={email} autoComplete="username" readOnly hidden />
+        <Field
+          label="Пароль"
+          type="password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          placeholder="не меньше 6 символов"
+          required
+        />
+        {error ? (
+          <p role="alert" className="text-ui font-medium">
+            {error}
+          </p>
+        ) : null}
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button type="submit" variant="solid" disabled={busy}>
+            {busy ? 'Минутку…' : 'Сохранить'}
+          </Button>
+          <TextButton onClick={() => void cancelRecovery()}>Это не мой адрес, ко входу</TextButton>
+        </div>
+      </form>
+    </Panel>
+  )
+}
+
+function TextButton({ onClick, children }: { onClick: () => void; children: string }) {
+  return (
+    <button type="button" onClick={onClick} className="text-ui underline decoration-1 underline-offset-2">
+      {children}
+    </button>
+  )
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = 'text',
+  ...rest
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  type?: string
+  autoComplete?: string
+  placeholder?: string
+  required?: boolean
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-ui text-ink-2">{label}</span>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 w-full rounded-sm border border-rule bg-transparent px-2 outline-none placeholder:text-ink-3 focus-visible:border-ink focus-visible:outline-none"
+        {...rest}
+      />
+    </label>
+  )
+}
+
+function DeviceChoice({ deviceTasks }: { deviceTasks: number }) {
+  const resolve = useAccountStore((s) => s.resolveDeviceData)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirmDrop, setConfirmDrop] = useState(false)
+
+  const choose = async (keep: boolean) => {
+    setBusy(true)
+    setError(null)
+    const result = await resolve(keep)
+    // On success the app restarts; otherwise let the user try again.
+    if (result) {
+      setError(AUTH_ERRORS[result])
+      setBusy(false)
+    }
+  }
+
+  // The device may have only lists or tags, without a single task.
+  const what = deviceTasks > 0 ? `${deviceTasks} ${tasksWord(deviceTasks)}` : 'свои списки или теги'
+
+  return (
+    <Panel
+      title="Задачи на устройстве"
+      hint={`Вы вошли. Здесь уже есть ${what}, которых нет в аккаунте. «Входящие» и одноимённые теги сольются с аккаунтом.`}
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="solid" disabled={busy} onClick={() => void choose(true)}>
+            Добавить в аккаунт
+          </Button>
+          <Button disabled={busy} onClick={() => setConfirmDrop(true)}>
+            Оставить только аккаунт
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-ui font-medium">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <ConfirmDialog
+        open={confirmDrop}
+        title="Удалить данные этого устройства?"
+        description={`С этого устройства удалятся ${deviceTasks > 0 ? what : 'его списки, папки и теги'}, останется только аккаунт. Если сомневаетесь, сначала добавьте их в аккаунт: удалить лишнее можно потом.`}
+        confirmLabel="Удалить и оставить аккаунт"
+        onOpenChange={setConfirmDrop}
+        onConfirm={() => void choose(false)}
+      />
+    </Panel>
+  )
+}
+

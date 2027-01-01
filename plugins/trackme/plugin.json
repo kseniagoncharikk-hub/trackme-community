@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "trackme",
+  "version": "0.1.0",
+  "description": "Read synced TrackMe lists and tasks and create tasks on the user's behalf.",
+  "author": { "name": "TrackMe" },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "TrackMe",
+        "shortDescription": "Задачи из чата",
+        "longDescription": "Читайте списки и задачи TrackMe и создавайте новые задачи прямо из чата. Доступ через ваш аккаунт TrackMe. Изменение и удаление существующих задач не поддерживаются.",
+        "developerName": "TrackMe",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "logo": "./assets/icon.svg",
+        "composerIcon": "./assets/icon.svg",
+        "defaultPrompt": "Покажи мои списки TrackMe."
+      }
+    }
+  }
+}

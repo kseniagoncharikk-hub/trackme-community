@@ -1,0 +1,208 @@
+import { create } from 'zustand'
+import { SignedOutError, type Account, type AuthError } from '@/data'
+import { onLocalChange, repositories } from './repositories'
+import { useCommentsStore } from './commentsStore'
+import { useListsStore } from './listsStore'
+import { useNotificationsStore } from './notificationsStore'
+import { useSharingStore } from './sharingStore'
+import { useTagsStore } from './tagsStore'
+import { useTasksStore } from './tasksStore'
+
+export type { Account, AuthError } from '@/data'
+
+export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error' | 'signed-out'
+
+/** Push this long after the last local change, so a burst of edits goes in one request. */
+const PUSH_DELAY_MS = 1500
+/** While the app is open, fetch what other devices changed this often. */
+const POLL_MS = 60_000
+
+interface AccountState {
+  /** False when the build has no server settings: no sign-in at all. */
+  configured: boolean
+  account: Account | null
+  loaded: boolean
+  status: SyncStatus
+  lastSyncedAt: Date | null
+  /** Signed in, waiting for the user to decide about this device's own tasks. */
+  pendingChoice: { deviceTasks: number } | null
+  /** Opened from a password reset email: the form for a new password shows. */
+  recovery: { email: string } | null
+  /** The reset link didn't work; the form for a new link shows with this error. */
+  recoveryError: AuthError | null
+  /** The password was just reset: the sign-in form starts with this address. */
+  passwordResetFor: string | null
+  load: () => Promise<void>
+  /** Returns the error, or null once the email is on its way. */
+  requestPasswordReset: (email: string) => Promise<AuthError | null>
+  /** Returns the error, or null on success (the app then restarts into the account). */
+  setNewPassword: (password: string) => Promise<AuthError | null>
+  /** Not my address: back to the sign-in form, the link left unused. */
+  cancelRecovery: () => Promise<void>
+  /** Returns the error, or null on success (the app then restarts into the account). */
+  signIn: (email: string, password: string) => Promise<AuthError | null>
+  signUp: (email: string, password: string, name: string) => Promise<AuthError | null>
+  /** Returns the error, or null on success (the app then restarts into the account). */
+  resolveDeviceData: (keep: boolean) => Promise<AuthError | null>
+  syncNow: () => Promise<void>
+  pendingChanges: () => Promise<number>
+  signOut: () => Promise<void>
+}
+
+/**
+ * Every store is scoped by the session, which sign-in and sign-out replace: start over clean.
+ * An invitation link stays open, so the invitation shows right after signing up.
+ */
+function restart(keepAuthorization = true) {
+  const { pathname, search } = window.location
+  const target = keepAuthorization && pathname === '/oauth/consent' ? pathname + search
+    : pathname.startsWith('/invite/') ? pathname : '/'
+  window.location.replace(target)
+}
+
+export const useAccountStore = create<AccountState>()((set, get) => {
+  const { account: service } = repositories
+  let pushTimer: ReturnType<typeof setTimeout> | undefined
+  let started = false
+
+  const startAutoSync = () => {
+    if (started) return
+    started = true
+    onLocalChange(() => {
+      clearTimeout(pushTimer)
+      pushTimer = setTimeout(() => void get().syncNow(), PUSH_DELAY_MS)
+    })
+    window.addEventListener('online', () => void get().syncNow())
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void get().syncNow()
+    })
+    setInterval(() => {
+      if (document.visibilityState === 'visible') void get().syncNow()
+    }, POLL_MS)
+  }
+
+  /** Network calls after the password check can still fail; the form must hear about it, not hang. */
+  const guarded = async (run: () => Promise<AuthError | null>): Promise<AuthError | null> => {
+    try {
+      return await run()
+    } catch (error) {
+      console.error('Sign-in failed', error)
+      return navigator.onLine ? 'unknown' : 'network'
+    }
+  }
+
+  const afterAuth = (result: Awaited<ReturnType<typeof service.signIn>>): AuthError | null => {
+    if (result.ok === false) return result.error
+    if (result.ok === 'choose') set({ pendingChoice: { deviceTasks: result.deviceTasks } })
+    else restart()
+    return null
+  }
+
+  /** A reset link brings the user back with tokens in the hash; they must not stay in the address bar. */
+  const openRecoveryLink = async () => {
+    const { hash, pathname, search } = window.location
+    if (!/access_token|error_code/.test(hash)) return
+    window.history.replaceState(window.history.state, '', pathname + search)
+    try {
+      const link = await service.openRecoveryLink(hash)
+      if (link.kind === 'ready') set({ recovery: { email: link.email } })
+      if (link.kind === 'failed') set({ recoveryError: link.error })
+    } catch (error) {
+      console.error('Opening the reset link failed', error)
+      set({ recoveryError: 'unknown' })
+    }
+  }
+
+  return {
+    configured: service.configured,
+    account: null,
+    loaded: false,
+    status: 'idle',
+    lastSyncedAt: null,
+    pendingChoice: null,
+    recovery: null,
+    recoveryError: null,
+    passwordResetFor: null,
+
+    load: async () => {
+      if (get().loaded) return
+      await openRecoveryLink()
+      const account = await service.current()
+      set({ account, loaded: true })
+      if (account) {
+        startAutoSync()
+        void get().syncNow()
+      }
+    },
+
+    requestPasswordReset: (email) =>
+      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}/settings`)),
+
+    setNewPassword: (password) =>
+      guarded(async () => {
+        const result = await service.setNewPassword(password)
+        if (!result.ok) return result.error
+        if (result.signedIn) restart()
+        else set({ passwordResetFor: get().recovery?.email ?? null, recovery: null })
+        return null
+      }),
+
+    cancelRecovery: async () => {
+      try {
+        await service.cancelRecovery()
+      } catch (error) {
+        console.error('Leaving the reset link failed', error)
+      }
+      set({ recovery: null })
+    },
+
+    signIn: (email, password) => guarded(async () => afterAuth(await service.signIn(email.trim(), password))),
+
+    signUp: (email, password, name) =>
+      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim()))),
+
+    resolveDeviceData: (keep) =>
+      guarded(async () => {
+        await service.resolveDeviceData(keep)
+        set({ pendingChoice: null })
+        restart()
+        return null
+      }),
+
+    syncNow: async () => {
+      if (!get().account || get().status === 'signed-out') return
+      set({ status: 'syncing' })
+      try {
+        const { pulled } = await service.sync()
+        const sharing = useSharingStore.getState()
+        // People and roles can change without any task changing.
+        await sharing.load()
+        if (pulled > 0) {
+          await Promise.all([
+            useTasksStore.getState().reload(),
+            useListsStore.getState().reload(),
+            useTagsStore.getState().reload(),
+            useCommentsStore.getState().reload(),
+          ])
+        }
+        void sharing.refreshInvites()
+        void useNotificationsStore.getState().refresh()
+        set({ status: 'idle', lastSyncedAt: new Date() })
+      } catch (error) {
+        if (error instanceof SignedOutError) set({ status: 'signed-out' })
+        else if (!navigator.onLine) set({ status: 'offline' })
+        else {
+          console.error('Sync failed', error)
+          set({ status: 'error' })
+        }
+      }
+    },
+
+    pendingChanges: () => service.pendingChanges(),
+
+    signOut: async () => {
+      await service.signOut()
+      restart(false)
+    },
+  }
+})

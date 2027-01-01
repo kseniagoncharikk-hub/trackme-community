@@ -1,0 +1,138 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/onest';
+@import '@fontsource-variable/martian-mono/wdth.css';
+
+/*
+ * Tokens from DESIGN.md. Tailwind's default palette, shadows, radii and type
+ * sizes are reset so anything off-system fails to compile into a class.
+ * Light theme only for now.
+ */
+@theme {
+  --color-*: initial;
+  --color-paper: #efece6;
+  --color-side: #e7e3db;
+  --color-side-active: #ddd8cf;
+  --color-select: #e6e2da;
+  --color-ink: #1f1d1a;
+  --color-ink-2: #5e5952;
+  --color-ink-3: #736d64;
+  --color-rule: #d4cfc5;
+  --color-rule-strong: #1f1d1a;
+  --color-accent: #ec5a0b;
+  --color-accent-ink: #b23f02;
+
+  --font-*: initial;
+  --font-sans: 'Onest Variable', system-ui, sans-serif;
+  --font-mono: 'Martian Mono Variable', ui-monospace, monospace;
+
+  --text-*: initial;
+  --text-display: 64px;
+  --text-display--line-height: 64px;
+  --text-display--letter-spacing: -0.035em;
+  --text-display--font-weight: 500;
+  --text-display-s: 44px;
+  --text-display-s--line-height: 48px;
+  --text-display-s--letter-spacing: -0.03em;
+  --text-display-s--font-weight: 500;
+  --text-title: 21px;
+  --text-title--line-height: 28px;
+  --text-title--letter-spacing: -0.01em;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-ui: 13px;
+  --text-ui--line-height: 18px;
+  --text-mono: 12px;
+  --text-mono--line-height: 16px;
+  --text-mono-s: 11px;
+  --text-mono-s--line-height: 14px;
+
+  --radius-*: initial;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+}
+
+/* Devices without hover (phones, tablets): row actions are always visible. */
+@custom-variant touch-only (@media (hover: none));
+
+/* Monospace is always narrowed and uses tabular figures, see DESIGN.md. */
+@utility mono {
+  font-family: var(--font-mono);
+  font-stretch: 87.5%;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hover tint through an overlay so only opacity animates. */
+@utility hover-tint {
+  position: relative;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--color-ink);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms cubic-bezier(0, 0, 0.2, 1);
+  }
+  &:hover::before {
+    opacity: 0.045;
+  }
+}
+
+:root {
+  color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* iOS Safari zooms the page into any focused field under 16px. */
+@media (max-width: 767px) {
+  input,
+  textarea:not(.text-title),
+  select {
+    font-size: 16px;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-paper text-ink font-sans text-body antialiased;
+}
+
+:focus-visible {
+  outline: 1px solid var(--color-ink);
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The running focus timer's dot, see DESIGN.md. */
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
