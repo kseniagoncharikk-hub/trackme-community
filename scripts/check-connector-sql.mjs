@@ -24,7 +24,7 @@ create function auth.jwt() returns jsonb language sql stable as $$ select coales
 grant usage on schema auth to public;
 `)
 const root = new URL('../supabase/', import.meta.url)
-for (const file of ['schema.sql','002_records_key_per_space.sql','003_calendars.sql','004_sharing.sql','005_comments.sql','006_comments_fixes.sql','007_calendar_accounts.sql','010_explicit_api_grants.sql','008_connector.sql','009_dictator_connector.sql']) {
+for (const file of ['schema.sql','002_records_key_per_space.sql','003_calendars.sql','004_sharing.sql','005_comments.sql','006_comments_fixes.sql','007_calendar_accounts.sql','010_explicit_api_grants.sql','011_invite_access.sql','012_owner_deletion.sql','013_profile_limits.sql','008_connector.sql','009_dictator_connector.sql']) {
   await db.exec(readFileSync(new URL(file, root),'utf8'))
 }
 const owner = '00000000-0000-4000-8000-000000000001'

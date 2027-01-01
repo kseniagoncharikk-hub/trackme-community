@@ -3,12 +3,29 @@
 Local mode does not require infrastructure. For cloud evaluation, create a **new, empty** Supabase project and a separate deployment. Never use the database, project ref, OAuth clients, encryption key, hostname, client sessions, or backups of a private deployment. Never apply migrations to an existing project. Keep the public repository free of data and real configuration.
 
 1. Configure Supabase Auth email verification and secure redirect URLs; do not disable email confirmation. Test registration, account recovery and access between two disposable accounts.
-2. For a fresh project only, enable Data API, disable automatic API grants for new tables, and enable automatic RLS. Review and apply `supabase/schema.sql`, then `002` through `007` in order, then `010_explicit_api_grants.sql` to grant only the needed authenticated access. Verify row-level security with separate authenticated accounts and all three sharing roles. The connector migrations `008` and `009` are optional; leave them disabled until OAuth has been reviewed for your own installation. The SQL files are not a migration plan for an existing deployment.
+2. For a fresh project only, enable Data API, disable automatic API grants for new tables, and enable automatic RLS. Review and apply `supabase/schema.sql`, then `002` through `007` in order, then `010_explicit_api_grants.sql` to grant only the needed authenticated access, then `011` through `013` (invitation access, deletion of an owner's account, profile limits). Verify row-level security with separate authenticated accounts and all three sharing roles. The connector migrations `008` and `009` are optional; leave them disabled until OAuth has been reviewed for your own installation. The SQL files are not a migration plan for an existing deployment.
 3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the frontend (see `.env.example`). Only a publishable key or legacy **anon** JWT belongs in the Vite config. Never expose a service-role key. Do not commit `.env` files.
 4. Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as server environment variables for `api/calendar.ts` and `api/mcp.ts`, using the same new project. For local server functions, export the server variables in the shell before launching Vite. In Vercel, configure them in that separate project only.
 5. For optional iCloud CalDAV, configure a new randomly generated 32-byte base64 `CALENDAR_SECRET_KEY` server-side (e.g. `openssl rand -base64 32`). Treat it as secret. Test only with disposable calendars/accounts. The calendar proxy uses an allowlist and encrypts app-specific passwords. Do not enable this integration before reviewing storage, request limits, and logging.
 6. For MCP, set `TRACKME_MCP_URL` to your own HTTPS `/api/mcp` endpoint and optionally `TRACKME_CONNECTOR_OWNER_ID` to your dedicated test account. Register clients explicitly in `connector_clients` and enable the token hook from `008`. Update the **example** plugin manifest for your own OAuth client. The optional `009` dynamic authorization flow requires the corresponding Supabase Auth tables and a deliberate opt-in; its placeholder client ID is not a working client. Do not enable dynamic registration unless you have tested its consent and token constraints.
 7. Use the `public` schema only with RLS enabled. Apply your host's rate limits. Verify positive and negative permissions in an isolated environment, then test backup and restore before entering sensitive data.
+
+## Updating a database that already has 010
+
+`011_invite_access.sql`, `012_owner_deletion.sql` and `013_profile_limits.sql` are separate files that can be applied to a database with data. Take a backup first and try them on a copy. Each runs in one transaction: on an error nothing of that file is applied. None deletes data; `012` gives shared spaces that already lost their owner to an editor, when there is one. The client from before these files keeps working with them, and the other way round.
+
+### Spaces without an owner
+
+Accounts deleted before `012` left their spaces behind. This lists them without showing names or contents:
+
+```sql
+select s.type, count(*) as spaces, sum((select count(*) from public.records r where r.space_id = s.id)) as records
+from public.spaces s
+where not exists (select 1 from public.space_members m where m.space_id = s.id and m.role = 'owner')
+group by s.type;
+```
+
+After `012` only personal spaces of deleted people and shared spaces with nobody but viewers can remain. They hold personal data nobody can manage: decide about deleting them yourself, after a backup.
 
 ## SQL regression checks
 

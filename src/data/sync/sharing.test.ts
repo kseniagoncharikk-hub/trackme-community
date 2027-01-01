@@ -321,3 +321,19 @@ describe('comments and notifications', () => {
     expect(await anna.repos.sharing.notifications()).toHaveLength(2)
   })
 })
+
+describe('invitations', () => {
+  it('are hidden from viewers and die with the rights of whoever sent them', async () => {
+    const viewers = await sharedStudio('viewer')
+    await viewers.alice.repos.sharing.invite(viewers.list.spaceId, 'boris@example.com', 'editor', 'STUDIO')
+    expect((await viewers.alice.repos.sharing.invites()).outgoing).toHaveLength(1)
+    expect((await viewers.anna.repos.sharing.invites()).outgoing).toEqual([])
+
+    const { server, alice, anna, list } = await sharedStudio('editor')
+    const alias = await person(server, 'anna2@example.com', 'Анна 2')
+    const sent = await anna.repos.sharing.invite(list.spaceId, 'anna2@example.com', 'editor', 'STUDIO')
+    await alice.repos.sharing.removeMember(list.spaceId, anna.me.id)
+    expect((await alias.repos.sharing.invites()).incoming).toEqual([])
+    await expect(alias.repos.sharing.acceptLink(sent.kind === 'sent' ? sent.token : '')).rejects.toThrow('invite not found')
+  })
+})

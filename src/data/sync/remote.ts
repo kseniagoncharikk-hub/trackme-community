@@ -39,10 +39,10 @@ export interface Claim {
 
 /** Everything the sync engine needs from the server; Supabase in the app, a fake in tests. */
 export interface Remote {
-  signUp(email: string, password: string): Promise<AuthOutcome>
-  signIn(email: string, password: string): Promise<AuthOutcome>
+  signUp(email: string, password: string, captchaToken?: string): Promise<AuthOutcome>
+  signIn(email: string, password: string, captchaToken?: string): Promise<AuthOutcome>
   signOut(): Promise<void>
-  requestPasswordReset(email: string, redirectTo: string): Promise<AuthError | null>
+  requestPasswordReset(email: string, redirectTo: string, captchaToken?: string): Promise<AuthError | null>
   /** Takes the session from a reset link's tokens. */
   startRecovery(accessToken: string, refreshToken: string): Promise<AuthOutcome>
   /** For the user of the current session. */

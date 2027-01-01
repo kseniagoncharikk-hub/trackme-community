@@ -27,18 +27,21 @@ const FEED_ERRORS: Record<string, CalendarError> = {
 /** Supabase in the shape the sync engine expects. All server access lives here. */
 export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
   private readonly client: SupabaseClient
+  /** Where supabase-js keeps the session: its default name, so consent.ts shares it. */
+  private readonly storageKey: string
 
   constructor(url: string, key: string) {
+    this.storageKey = `sb-${new URL(url).hostname.split('.')[0]}-auth-token`
     this.client = createClient(url, key, {
       // The one redirect is the password reset link; the engine reads it itself.
       // Implicit flow: the link must work on another device than the one that asked for it.
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'implicit' },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'implicit', storageKey: this.storageKey },
     })
   }
 
-  async signUp(email: string, password: string): Promise<AuthOutcome> {
+  async signUp(email: string, password: string, captchaToken?: string): Promise<AuthOutcome> {
     try {
-      const { data, error } = await this.client.auth.signUp({ email, password })
+      const { data, error } = await this.client.auth.signUp({ email, password, options: { captchaToken } })
       if (error) return { ok: false, error: authError(error) }
       // No session means the project still requires confirming the email.
       if (!data.session || !data.user) return { ok: false, error: 'confirm-email' }
@@ -48,9 +51,9 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     }
   }
 
-  async signIn(email: string, password: string): Promise<AuthOutcome> {
+  async signIn(email: string, password: string, captchaToken?: string): Promise<AuthOutcome> {
     try {
-      const { data, error } = await this.client.auth.signInWithPassword({ email, password })
+      const { data, error } = await this.client.auth.signInWithPassword({ email, password, options: { captchaToken } })
       if (error) return { ok: false, error: authError(error) }
       return { ok: true, user: { id: data.user.id, email: data.user.email ?? email } }
     } catch (error) {
@@ -58,9 +61,9 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
     }
   }
 
-  async requestPasswordReset(email: string, redirectTo: string): Promise<AuthError | null> {
+  async requestPasswordReset(email: string, redirectTo: string, captchaToken?: string): Promise<AuthError | null> {
     try {
-      const { error } = await this.client.auth.resetPasswordForEmail(email, { redirectTo })
+      const { error } = await this.client.auth.resetPasswordForEmail(email, { redirectTo, captchaToken })
       return error ? authError(error) : null
     } catch (error) {
       return authError(error)
@@ -89,7 +92,12 @@ export class SupabaseRemote implements Remote, CalendarRemote, SharingRemote {
 
   async signOut() {
     // Local scope: other devices of the same account stay signed in.
-    await this.client.auth.signOut({ scope: 'local' })
+    // Offline it would retry for half a minute, and closing the page meanwhile would leave the session here.
+    const offline = globalThis.navigator?.onLine === false
+    const { error } = offline ? { error: true } : await this.client.auth.signOut({ scope: 'local' })
+    // With an expired session and no network supabase-js gives up before removing it, and the next
+    // person at this browser would have its refresh token.
+    if (error) for (const suffix of ['', '-user', '-code-verifier']) globalThis.localStorage?.removeItem(this.storageKey + suffix)
   }
 
   async authUser() {
@@ -353,6 +361,8 @@ function authError(error: unknown): AuthError {
   if (isAuthRetryableFetchError(error) || error instanceof TypeError) return 'network'
   if (!isAuthApiError(error)) return 'unknown'
   switch (error.code) {
+    case 'captcha_failed':
+      return 'captcha-failed'
     case 'invalid_credentials':
     case 'user_not_found':
       return 'invalid-credentials'

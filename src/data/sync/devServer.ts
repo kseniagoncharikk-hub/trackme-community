@@ -86,6 +86,7 @@ function seed(server: FakeServer): FakeServer {
     id: 'dev-invite-id',
     // me@test.local has no account yet: it takes the link, /invite/dev-invite.
     invited_user: null,
+    invited_by: anna.id,
     created_at: at,
     space_id: 'dev-studio',
     email: 'me@test.local',

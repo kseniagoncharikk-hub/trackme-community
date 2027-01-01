@@ -4,7 +4,9 @@ import { useAccountStore, type AuthError } from '@/stores/accountStore'
 import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { AUTH_ERRORS } from './errors'
+import { Turnstile } from './Turnstile'
 
+const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY?.trim()
 const tasksWord = (n: number) => pluralRu(n, ['задача', 'задачи', 'задач'])
 
 /** In front of the app until this device is signed in: there is no use without an account. */
@@ -12,6 +14,7 @@ export function AuthScreen() {
   const account = useAccountStore((s) => s.account)
   const status = useAccountStore((s) => s.status)
   const pendingChoice = useAccountStore((s) => s.pendingChoice)
+  const otherAccount = useAccountStore((s) => s.otherAccount)
   const recovery = useAccountStore((s) => s.recovery)
   const recoveryError = useAccountStore((s) => s.recoveryError)
   const passwordResetFor = useAccountStore((s) => s.passwordResetFor)
@@ -20,7 +23,7 @@ export function AuthScreen() {
     <main className="h-full overflow-y-auto bg-paper px-4 pt-[calc(24px+env(safe-area-inset-top))] pb-[calc(48px+env(safe-area-inset-bottom))] md:px-12 md:pt-12">
       <div className="mx-auto max-w-[440px]">
         <div className="mb-12 text-[15px] leading-5 font-semibold tracking-[-0.01em] md:mb-16">TrackMe</div>
-        {window.location.pathname.startsWith('/invite/') && !recovery && !pendingChoice ? (
+        {window.location.pathname.startsWith('/invite/') && !recovery && !pendingChoice && !otherAccount ? (
           <p className="mb-8 border-l-2 border-rule-strong pl-3">
             Вас пригласили в общий список TrackMe. Войдите или зарегистрируйтесь с той почтой, на которую пришло приглашение.
           </p>
@@ -29,6 +32,8 @@ export function AuthScreen() {
           <NewPasswordForm email={recovery.email} />
         ) : pendingChoice ? (
           <DeviceChoice deviceTasks={pendingChoice.deviceTasks} />
+        ) : otherAccount ? (
+          <OtherAccount {...otherAccount} />
         ) : (
           <SignInForm
             email={account?.email ?? passwordResetFor ?? undefined}
@@ -79,28 +84,35 @@ function SignInForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(linkError ? AUTH_ERRORS[linkError] : null)
   const [sentTo, setSentTo] = useState<string | null>(null)
+  const [captchaToken, setCaptchaToken] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
+  const waitingForCaptcha = !!sitekey && !captchaToken
 
   const switchTo = (next: FormMode) => {
+    if (busy) return
     setMode(next)
+    setCaptchaToken(undefined)
     setError(null)
     setSentTo(null)
   }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (busy || waitingForCaptcha) return
     setBusy(true)
     setError(null)
-    if (mode === 'reset') {
-      const result = await requestPasswordReset(email)
-      setBusy(false)
+    setCaptchaToken(undefined)
+    const result = mode === 'reset'
+      ? await requestPasswordReset(email, captchaToken)
+      : mode === 'in'
+        ? await signIn(email, password, captchaToken)
+        : await signUp(email, password, name || 'Я', captchaToken)
+    // On success the app restarts into the account; on a choice the section switches by itself.
+    if (result || mode === 'reset') {
       if (result) setError(AUTH_ERRORS[result])
       else setSentTo(email.trim())
-      return
-    }
-    const result = mode === 'in' ? await signIn(email, password) : await signUp(email, password, name || 'Я')
-    // On success the app restarts into the account; on a choice the section switches by itself.
-    if (result) {
-      setError(AUTH_ERRORS[result])
+      // Tokens are single-use, even when the server rejects the request.
+      setAttempt((value) => value + 1)
       setBusy(false)
     }
   }
@@ -136,6 +148,9 @@ function SignInForm({
             required
           />
         ) : null}
+        {sitekey && !busy ? (
+          <Turnstile key={`${mode}-${attempt}`} sitekey={sitekey} onToken={setCaptchaToken} />
+        ) : null}
         {error ? (
           <p role="alert" className="text-ui font-medium">
             {error}
@@ -147,7 +162,7 @@ function SignInForm({
           </p>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button type="submit" variant="solid" disabled={busy}>
+          <Button type="submit" variant="solid" disabled={busy || waitingForCaptcha}>
             {busy ? 'Минутку…' : mode === 'in' ? 'Войти' : mode === 'up' ? 'Зарегистрироваться' : sentTo ? 'Прислать ещё раз' : 'Прислать ссылку'}
           </Button>
           {mode === 'in' ? <TextButton onClick={() => switchTo('reset')}>Забыли пароль?</TextButton> : null}
@@ -303,3 +318,51 @@ function DeviceChoice({ deviceTasks }: { deviceTasks: number }) {
   )
 }
 
+/** The device holds someone else's account with unsent changes: they are theirs, so only dropped or left. */
+function OtherAccount({ email, unsent }: { email: string; unsent: number }) {
+  const resolve = useAccountStore((s) => s.resolveDeviceData)
+  const cancel = useAccountStore((s) => s.cancelSignIn)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [confirmDrop, setConfirmDrop] = useState(false)
+
+  const drop = async () => {
+    setBusy(true)
+    setError(null)
+    const result = await resolve(false)
+    // On success the app restarts; otherwise let the user try again.
+    if (result) {
+      setError(AUTH_ERRORS[result])
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel
+      title="Другой аккаунт"
+      hint={`На этом устройстве остались данные аккаунта ${email}. Не отправлено изменений: ${unsent}. Чтобы сохранить их, вернитесь и войдите в ${email}.`}
+    >
+      <div className="flex flex-wrap gap-2">
+        <Button variant="solid" disabled={busy} onClick={() => void cancel()}>
+          Вернуться ко входу
+        </Button>
+        <Button disabled={busy} onClick={() => setConfirmDrop(true)}>
+          Удалить и войти
+        </Button>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-ui font-medium">
+          {error}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={confirmDrop}
+        title="Удалить данные другого аккаунта?"
+        description={`Неотправленные изменения ${email} пропадут навсегда. Всё, что уже синхронизировано, останется в том аккаунте.`}
+        confirmLabel="Удалить и войти"
+        onOpenChange={setConfirmDrop}
+        onConfirm={() => void drop()}
+      />
+    </Panel>
+  )
+}

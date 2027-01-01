@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:sql": "node scripts/check-connector-sql.mjs && node scripts/check-isolation-sql.mjs"
+    "test:sql": "node scripts/check-connector-sql.mjs && node scripts/check-isolation-sql.mjs && node scripts/check-sharing-security-sql.mjs"
   },
   "dependencies": {
     "@fontsource-variable/martian-mono": "^5.3.0",

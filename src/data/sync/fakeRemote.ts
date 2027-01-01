@@ -12,6 +12,7 @@ export interface FakeInvite extends RemoteInvite {
   id: string
   /** Who may answer inside the app, fixed when first sent; null without an account then. */
   invited_user: string | null
+  invited_by: string
   inviter_name: string
   space_name: string
   /** ISO time. */
@@ -64,6 +65,11 @@ export class FakeServer {
   roleOf(authId: string, spaceId: string) {
     const userId = this.userIdOf(authId)
     return this.members.find((m) => m.spaceId === spaceId && m.userId === userId)?.role
+  }
+
+  /** 011_invite_access.sql: who may send invitations, and see the ones sent. */
+  mayInvite(spaceId: string, userId: string | undefined) {
+    return this.members.some((m) => m.spaceId === spaceId && m.userId === userId && m.role !== 'viewer')
   }
 
   membersOf(spaceId: string) {
@@ -340,16 +346,16 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
 
   async invites(): Promise<RemoteInvite[]> {
     this.check()
-    const authId = this.me()
+    const me = this.server.userIdOf(this.me())
     return this.server.invites
-      .filter((i) => this.server.isMember(authId, i.space_id))
+      .filter((i) => this.server.mayInvite(i.space_id, me))
       .map(({ token, space_id, email, role, expires_at }) => ({ token, space_id, email, role, expires_at }))
   }
 
   /** Inside the app only the account the invitation was bound to when first sent may answer it. */
   private answerable(invite: FakeInvite, authId: string) {
     const userId = this.server.userIdOf(authId)
-    return !!userId && invite.invited_user === userId && invite.expires_at > this.server.now().toISOString()
+    return !!userId && this.server.mayInvite(invite.space_id, invite.invited_by) && invite.invited_user === userId && invite.expires_at > this.server.now().toISOString()
   }
 
   async myInvites(): Promise<RemoteIncoming[]> {
@@ -363,7 +369,7 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
   async inviteByToken(token: string): Promise<LinkInvite | null> {
     this.check()
     const { server } = this
-    const invite = server.invites.find((i) => i.token === token && i.email === server.emailOf(this.me()).toLowerCase())
+    const invite = server.invites.find((i) => i.token === token && i.email === server.emailOf(this.me()).toLowerCase() && server.mayInvite(i.space_id, i.invited_by))
     return invite ? { spaceName: invite.space_name, inviterName: invite.inviter_name, role: invite.role } : null
   }
 
@@ -386,6 +392,7 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
       token,
       id: earlier?.id ?? crypto.randomUUID(),
       invited_user: earlier ? earlier.invited_user : (invitedId ?? null),
+      invited_by: server.userIdOf(authId) ?? '',
       space_id: spaceId,
       email: address,
       role,
@@ -410,7 +417,7 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
     const authId = this.me()
     const { server } = this
     const invite = server.invites.find(
-      (i) => i.token === token && i.email === server.emailOf(authId).toLowerCase() && i.expires_at > server.now().toISOString(),
+      (i) => i.token === token && i.email === server.emailOf(authId).toLowerCase() && i.expires_at > server.now().toISOString() && server.mayInvite(i.space_id, i.invited_by),
     )
     if (!invite) throw new Error('invite not found')
     this.join(invite, authId)
@@ -444,6 +451,12 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
     this.check()
     if (this.server.roleOf(this.me(), spaceId) !== 'owner') throw new Error('only the owner changes roles')
     for (const m of this.server.members) if (m.spaceId === spaceId && m.userId === userId && m.role !== 'owner') m.role = role
+    this.dropInvitesOf(spaceId, userId)
+  }
+
+  private dropInvitesOf(spaceId: string, userId: string) {
+    const { server } = this
+    if (!server.mayInvite(spaceId, userId)) server.invites = server.invites.filter((i) => i.space_id !== spaceId || i.invited_by !== userId)
   }
 
   async removeMember(spaceId: string, userId: string) {
@@ -452,6 +465,7 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
     const { server } = this
     if (server.roleOf(authId, spaceId) !== 'owner' && server.userIdOf(authId) !== userId) throw new Error('not allowed')
     server.members = server.members.filter((m) => !(m.spaceId === spaceId && m.userId === userId && m.role !== 'owner'))
+    this.dropInvitesOf(spaceId, userId)
   }
 
   async notifications(): Promise<RemoteNotification[]> {

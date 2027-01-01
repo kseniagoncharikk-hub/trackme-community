@@ -26,6 +26,8 @@ interface AccountState {
   lastSyncedAt: Date | null
   /** Signed in, waiting for the user to decide about this device's own tasks. */
   pendingChoice: { deviceTasks: number } | null
+  /** Signed in, but the device holds another account with changes that were never sent. */
+  otherAccount: { email: string; unsent: number } | null
   /** Opened from a password reset email: the form for a new password shows. */
   recovery: { email: string } | null
   /** The reset link didn't work; the form for a new link shows with this error. */
@@ -34,16 +36,18 @@ interface AccountState {
   passwordResetFor: string | null
   load: () => Promise<void>
   /** Returns the error, or null once the email is on its way. */
-  requestPasswordReset: (email: string) => Promise<AuthError | null>
+  requestPasswordReset: (email: string, captchaToken?: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
   setNewPassword: (password: string) => Promise<AuthError | null>
   /** Not my address: back to the sign-in form, the link left unused. */
   cancelRecovery: () => Promise<void>
   /** Returns the error, or null on success (the app then restarts into the account). */
-  signIn: (email: string, password: string) => Promise<AuthError | null>
-  signUp: (email: string, password: string, name: string) => Promise<AuthError | null>
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<AuthError | null>
+  signUp: (email: string, password: string, name: string, captchaToken?: string) => Promise<AuthError | null>
   /** Returns the error, or null on success (the app then restarts into the account). */
   resolveDeviceData: (keep: boolean) => Promise<AuthError | null>
+  /** Leaves the other account's data alone: back to the sign-in form. */
+  cancelSignIn: () => Promise<void>
   syncNow: () => Promise<void>
   pendingChanges: () => Promise<number>
   signOut: () => Promise<void>
@@ -85,8 +89,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   const guarded = async (run: () => Promise<AuthError | null>): Promise<AuthError | null> => {
     try {
       return await run()
-    } catch (error) {
-      console.error('Sign-in failed', error)
+    } catch {
       return navigator.onLine ? 'unknown' : 'network'
     }
   }
@@ -94,6 +97,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
   const afterAuth = (result: Awaited<ReturnType<typeof service.signIn>>): AuthError | null => {
     if (result.ok === false) return result.error
     if (result.ok === 'choose') set({ pendingChoice: { deviceTasks: result.deviceTasks } })
+    else if (result.ok === 'other-account') set({ otherAccount: { email: get().account?.email ?? '', unsent: result.unsent } })
     else restart()
     return null
   }
@@ -120,6 +124,7 @@ export const useAccountStore = create<AccountState>()((set, get) => {
     status: 'idle',
     lastSyncedAt: null,
     pendingChoice: null,
+    otherAccount: null,
     recovery: null,
     recoveryError: null,
     passwordResetFor: null,
@@ -135,8 +140,8 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       }
     },
 
-    requestPasswordReset: (email) =>
-      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}/settings`)),
+    requestPasswordReset: (email, captchaToken) =>
+      guarded(() => service.requestPasswordReset(email.trim(), `${window.location.origin}/settings`, captchaToken)),
 
     setNewPassword: (password) =>
       guarded(async () => {
@@ -156,21 +161,33 @@ export const useAccountStore = create<AccountState>()((set, get) => {
       set({ recovery: null })
     },
 
-    signIn: (email, password) => guarded(async () => afterAuth(await service.signIn(email.trim(), password))),
+    signIn: (email, password, captchaToken) => guarded(async () => afterAuth(await service.signIn(email.trim(), password, captchaToken))),
 
-    signUp: (email, password, name) =>
-      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim()))),
+    signUp: (email, password, name, captchaToken) =>
+      guarded(async () => afterAuth(await service.signUp(email.trim(), password, name.trim(), captchaToken))),
 
     resolveDeviceData: (keep) =>
       guarded(async () => {
         await service.resolveDeviceData(keep)
-        set({ pendingChoice: null })
+        set({ pendingChoice: null, otherAccount: null })
         restart()
         return null
       }),
 
+    cancelSignIn: async () => {
+      try {
+        await service.cancelSignIn()
+      } catch (error) {
+        console.error('Leaving the sign-in failed', error)
+      }
+      set({ otherAccount: null })
+    },
+
     syncNow: async () => {
-      if (!get().account || get().status === 'signed-out') return
+      const { account, status } = get()
+      if (!account || status === 'signed-out') return
+      // Another tab signed out or changed the account: this one still shows the old account's data.
+      if ((await service.current())?.userId !== account.userId) return restart(false)
       set({ status: 'syncing' })
       try {
         const { pulled } = await service.sync()

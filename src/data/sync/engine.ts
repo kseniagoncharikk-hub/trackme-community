@@ -1,4 +1,4 @@
-import type { Session } from '@/domain/session'
+import { newLocalSession, type Session } from '@/domain/session'
 import type { Space } from '@/domain/types'
 import { markChanged } from '../dexie/DexieRepository'
 import { DEPENDENT_KINDS, outboxKey, RECORD_KINDS, VIEWER_KINDS, type OutboxRow, type RecordKind, type TrackMeDB } from '../dexie/db'
@@ -40,6 +40,8 @@ export class SyncEngine implements AccountService {
   private readonly db: TrackMeDB
   private readonly remote: Remote | null
   private pending: PendingSignIn | null = null
+  /** Signed in on the server while the device holds another account; waits for the user to decide. */
+  private replacing: { authUser: AuthUser; name?: string } | null = null
   private running: Promise<SyncResult> | null = null
   /** Sync and other changes of which spaces exist run one at a time; see `exclusive`. */
   private queue: Promise<unknown> = Promise.resolve()
@@ -58,18 +60,31 @@ export class SyncEngine implements AccountService {
     return account && session ? { email: account.email, userId: session.userId } : null
   }
 
-  async signUp(email: string, password: string, name: string): Promise<SignInResult> {
+  async signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
-    return this.attach(await this.remote.signUp(email, password), name)
+    return this.attach(await this.remote.signUp(email, password, captchaToken), name)
   }
 
-  async signIn(email: string, password: string): Promise<SignInResult> {
+  async signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
-    return this.attach(await this.remote.signIn(email, password))
+    return this.attach(await this.remote.signIn(email, password, captchaToken))
   }
 
   async resolveDeviceData(keep: boolean) {
-    await this.finish(keep)
+    if (!this.replacing) return this.finish(keep)
+    if (keep) throw new Error('Another account’s data can’t be added to this one')
+    const { authUser, name } = this.replacing
+    await this.startOver()
+    const result = await this.join(authUser, name)
+    // Kept until here so a failed attempt can be retried.
+    if (!result.ok) throw new Error(`Signing in failed: ${result.error}`)
+    this.replacing = null
+  }
+
+  async cancelSignIn() {
+    if (!this.replacing) return
+    this.replacing = null
+    await this.remote?.signOut()
   }
 
   pendingChanges() {
@@ -101,20 +116,33 @@ export class SyncEngine implements AccountService {
     } catch {
       // Best effort: the caller has already warned about unsent changes.
     }
+    await this.wipe()
+    await this.remote.signOut()
+  }
+
+  /** Removes everything of the account from the device; `next` is the local session to go on with. */
+  private async wipe(next?: Session) {
     const { db } = this
     const wiped = [db.tasks, db.lists, db.folders, db.tags, db.comments, db.spaces, db.users, db.outbox, db.calendars, db.members]
     await db.transaction('rw', [...wiped, db.meta], async () => {
       await Promise.all(wiped.map((t) => t.clear()))
       await db.meta.bulkDelete(['session', 'account', 'sync'])
+      if (!next) return
+      await db.spaces.add(next.space)
+      await db.users.add(next.user)
+      await db.meta.put({ key: 'session', spaceId: next.space.id, userId: next.user.id })
     })
-    await this.remote.signOut()
+  }
+
+  private startOver() {
+    return this.wipe(newLocalSession(new Date(), () => crypto.randomUUID()))
   }
 
   // Password reset
 
-  async requestPasswordReset(email: string, returnTo: string): Promise<AuthError | null> {
+  async requestPasswordReset(email: string, returnTo: string, captchaToken?: string): Promise<AuthError | null> {
     if (!this.remote) return 'not-configured'
-    return this.remote.requestPasswordReset(email, returnTo)
+    return this.remote.requestPasswordReset(email, returnTo, captchaToken)
   }
 
   async openRecoveryLink(hash: string): Promise<RecoveryLink> {
@@ -162,6 +190,23 @@ export class SyncEngine implements AccountService {
 
   private async attach(auth: AuthOutcome, name?: string): Promise<SignInResult> {
     if (!auth.ok) return auth
+    this.replacing = null
+    // The server dropped the device's session, and someone else signs in: what the device holds is the
+    // other account's, not «this device's own tasks», and must never be offered to merge.
+    const account = await this.db.getMeta('account')
+    if (account && account.authUserId !== auth.user.id) {
+      const unsent = await this.db.outbox.count()
+      if (unsent > 0) {
+        this.replacing = { authUser: auth.user, name }
+        return { ok: 'other-account', unsent }
+      }
+      // All of it is on the server already.
+      await this.startOver()
+    }
+    return this.join(auth.user, name)
+  }
+
+  private async join(authUser: AuthUser, name?: string): Promise<SignInResult> {
     const remote = this.remote
     if (!remote) return { ok: false, error: 'not-configured' }
 
@@ -174,7 +219,7 @@ export class SyncEngine implements AccountService {
       console.error('Claiming the account failed', error)
       return { ok: false, error: 'network' }
     }
-    this.pending = { authUser: auth.user, claim, local }
+    this.pending = { authUser, claim, local }
 
     // A new account starts from this device; a repeated sign-in finds its own data here.
     if (claim.spaceId === local.space.id || !(await this.hasData(local.space.id))) {
@@ -377,6 +422,7 @@ export class SyncEngine implements AccountService {
     const readOnly = new Set(members.filter((m) => m.userId === session?.userId && m.role === 'viewer').map((m) => m.spaceId))
     const { pushed, dropped } = await this.push(new Set(spaces.map((s) => s.id)), readOnly)
 
+    await this.requireAccount(account.authUserId)
     // Shared spaces the server no longer lists: deleted by the owner, or this user was removed.
     const onServer = new Set(spaces.map((s) => s.id))
     const gone = (await db.spaces.toArray()).filter((s) => s.type === 'shared' && !onServer.has(s.id)).map((s) => s.id)
@@ -388,6 +434,7 @@ export class SyncEngine implements AccountService {
     const pulled = await this.pullSpaces(spaces, before)
     let changed = gone.length + dropped.size
     await db.transaction('rw', [db.tasks, db.lists, db.folders, db.tags, db.comments, db.outbox, db.spaces, db.users, db.members, db.meta], async () => {
+      await this.requireAccount(account.authUserId)
       for (const { rows } of pulled) changed += await this.applyRows(rows)
       await db.spaces.bulkPut(spaces)
       await db.users.bulkPut(profiles)
@@ -396,6 +443,11 @@ export class SyncEngine implements AccountService {
       await db.meta.put({ key: 'sync', cursors: cursorsOf(pulled, before) })
     })
     return { pushed, pulled: changed }
+  }
+
+  /** Another tab may have signed out, or into another account, while this one waited for the server. */
+  private async requireAccount(authUserId: string) {
+    if ((await this.db.getMeta('account'))?.authUserId !== authUserId) throw new SignedOutError()
   }
 
   /**

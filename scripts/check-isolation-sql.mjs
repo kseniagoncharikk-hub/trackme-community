@@ -13,7 +13,7 @@ try {
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant usage on schema auth to public;
   `)
-  for (const file of ['schema.sql','002_records_key_per_space.sql','003_calendars.sql','004_sharing.sql','005_comments.sql','006_comments_fixes.sql','007_calendar_accounts.sql','010_explicit_api_grants.sql']) {
+  for (const file of ['schema.sql','002_records_key_per_space.sql','003_calendars.sql','004_sharing.sql','005_comments.sql','006_comments_fixes.sql','007_calendar_accounts.sql','010_explicit_api_grants.sql','011_invite_access.sql','012_owner_deletion.sql','013_profile_limits.sql']) {
     await db.exec(readFileSync(new URL('../supabase/' + file, import.meta.url), 'utf8'))
   }
   const owner = '00000000-0000-4000-8000-000000000001'
