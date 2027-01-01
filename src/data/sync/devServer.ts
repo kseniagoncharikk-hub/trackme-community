@@ -10,7 +10,7 @@ const KEY = 'trackme-community.devServer'
 const AUTH_KEY = 'trackme-community.devAuth'
 
 interface Saved {
-  accounts: [string, { authId: string; password: string }][]
+  accounts: [string, { authId: string; password: string; name: string; confirmed: boolean }][]
   profiles: FakeServer['profiles']
   spaces: FakeServer['spaces']
   members: FakeServer['members']
@@ -58,7 +58,7 @@ function seed(server: FakeServer): FakeServer {
   const now = new Date()
   const anna = { id: 'dev-anna', authId: 'dev-anna-auth' }
   const at = now.toISOString()
-  server.accounts.set('anna@test.local', { authId: anna.authId, password: 'secret1' })
+  server.accounts.set('anna@test.local', { authId: anna.authId, password: 'secret1', name: 'Анна', confirmed: true })
   server.profiles.push({ id: anna.id, authId: anna.authId, name: 'Анна', color: '#5e5952', createdAt: now, updatedAt: now })
   server.spaces.push({ id: 'dev-anna-personal', name: 'Личное', type: 'personal', createdAt: now, updatedAt: now })
   server.spaces.push({ id: 'dev-studio', name: 'STUDIO (демо)', type: 'shared', createdAt: now, updatedAt: now })

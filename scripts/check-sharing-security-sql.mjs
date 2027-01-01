@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 
-// Regression checks for 011–013. No network or Supabase credentials: mock Auth in a disposable local SQL engine.
+// Regression checks for 011–014. No network or Supabase credentials: mock Auth in a disposable local SQL engine.
 const { PGlite } = await import(process.argv[2] ? pathToFileURL(process.argv[2]).href : '@electric-sql/pglite')
 const db = new PGlite()
 const migrate = (file) => db.exec(readFileSync(new URL('../supabase/' + file, import.meta.url), 'utf8'))
@@ -43,7 +43,7 @@ try {
     alter default privileges in schema public grant all on tables to anon, authenticated;
     alter default privileges in schema public grant execute on functions to anon, authenticated;
     create schema auth;
-    create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
+    create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant usage on schema auth to public;
   `)
@@ -59,7 +59,7 @@ try {
   await erase('gone')
   assert.deepEqual(await roles('left-with-editor'), { heir: 'editor', watcher: 'viewer' })
 
-  for (const file of ['011_invite_access.sql', '012_owner_deletion.sql', '013_profile_limits.sql']) await migrate(file)
+  for (const file of ['011_invite_access.sql', '012_owner_deletion.sql', '013_profile_limits.sql', '014_terms_acceptance.sql']) await migrate(file)
 
   assert.deepEqual(await roles('left-with-editor'), { heir: 'owner', watcher: 'viewer' })
   // Nothing is deleted or handed to a viewer by the migration itself.
@@ -152,11 +152,27 @@ try {
   await as('ids')
   await assert.rejects(db.query('select claim_account($1,$2)', [{ id: 'x'.repeat(101), name: 'n' }, { id: 's' }]), /bad id/)
 
+  // The accepted terms are recorded once, by the server, and go with the account.
+  await admin()
+  const signUp = (id, terms) => db.query('insert into auth.users values($1,$2,null,$3)', [id, `${id}@example.com`, terms])
+  const [agreed, odd, none] = ['a1', 'a2', 'a3'].map((n) => `00000000-0000-4000-8000-0000000000${n}`)
+  await signUp(agreed, { terms_version: '1.0' })
+  await signUp(odd, { terms_version: 'x'.repeat(1000) })
+  await signUp(none, null)
+  await db.query('update auth.users set raw_user_meta_data=$2 where id=$1', [agreed, { terms_version: '9.9' }])
+  assert.deepEqual(await rows('select auth_id, version, accepted_at is not null dated from terms_acceptances'), [{ auth_id: agreed, version: '1.0', dated: true }])
+  await as('heir')
+  await assert.rejects(db.exec('select * from terms_acceptances'), /permission denied/)
+  await assert.rejects(db.exec(`insert into terms_acceptances values('${none}','1.0')`), /permission denied/)
+  await admin()
+  await db.query('delete from auth.users where id=$1', [agreed])
+  assert.equal((await rows('select 1 from terms_acceptances')).length, 0)
+
   // Helpers stay out of the API, and nothing in public is open without signing in.
   await admin()
   const open = await rows("select p.proname name, r.role from pg_proc p cross join (values ('anon'),('authenticated')) r(role) where p.pronamespace='public'::regnamespace and has_function_privilege(r.role,p.oid,'execute')")
   assert.deepEqual(open.filter((f) => f.role === 'anon'), [])
-  for (const name of ['may_invite', 'release_spaces', 'join_invited', 'names_in']) assert.equal(open.some((f) => f.name === name), false, name)
+  for (const name of ['may_invite', 'release_spaces', 'join_invited', 'names_in', 'record_terms']) assert.equal(open.some((f) => f.name === name), false, name)
   assert.equal((await rows("select 1 from pg_tables where schemaname='public' and not rowsecurity")).length, 0)
-  console.log('SQL sharing security: invitation visibility, stale invitations, owner deletion, profile limits, closed helpers — passed')
+  console.log('SQL sharing security: invitation visibility, stale invitations, owner deletion, profile limits, accepted terms, closed helpers — passed')
 } finally { await db.close() }

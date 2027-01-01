@@ -60,14 +60,19 @@ export class SyncEngine implements AccountService {
     return account && session ? { email: account.email, userId: session.userId } : null
   }
 
-  async signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult> {
+  async signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
-    return this.attach(await this.remote.signUp(email, password, captchaToken), name)
+    return this.attach(await this.remote.signUp(email, password, name, captchaToken, termsVersion), name)
   }
 
   async signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult> {
     if (!this.remote) return { ok: false, error: 'not-configured' }
     return this.attach(await this.remote.signIn(email, password, captchaToken))
+  }
+
+  async resendConfirmation(email: string, captchaToken?: string): Promise<AuthError | null> {
+    if (!this.remote) return 'not-configured'
+    return this.remote.resendConfirmation(email, captchaToken)
   }
 
   async resolveDeviceData(keep: boolean) {
@@ -188,8 +193,9 @@ export class SyncEngine implements AccountService {
 
   // Sign-in
 
-  private async attach(auth: AuthOutcome, name?: string): Promise<SignInResult> {
+  private async attach(auth: AuthOutcome, signUpName?: string): Promise<SignInResult> {
     if (!auth.ok) return auth
+    const name = signUpName ?? auth.user.name
     this.replacing = null
     // The server dropped the device's session, and someone else signs in: what the device holds is the
     // other account's, not «this device's own tasks», and must never be offered to merge.

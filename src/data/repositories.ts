@@ -90,6 +90,7 @@ export type AuthError =
   | 'link-expired'
   /** A reset link for another account than the one signed in on this device. */
   | 'other-account'
+  | 'signup-closed'
 
 /** What a page load found in its address after following a reset link from an email. */
 export type RecoveryLink = { kind: 'none' } | { kind: 'ready'; email: string } | { kind: 'failed'; error: AuthError }
@@ -127,8 +128,10 @@ export interface AccountService {
   /** False when the app was built without server settings: everything stays local. */
   readonly configured: boolean
   current(): Promise<Account | null>
-  signUp(email: string, password: string, name: string, captchaToken?: string): Promise<SignInResult>
+  signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<SignInResult>
   signIn(email: string, password: string, captchaToken?: string): Promise<SignInResult>
+  /** Sends the confirmation email of a new account once more. */
+  resendConfirmation(email: string, captchaToken?: string): Promise<AuthError | null>
   /** After `choose`: add this device's tasks to the account, or drop them. */
   resolveDeviceData(keep: boolean): Promise<void>
   /** After `other-account`: back to the sign-in form, the device's account untouched. */

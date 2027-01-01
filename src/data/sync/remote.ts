@@ -26,6 +26,8 @@ export interface SkippedRow {
 export interface AuthUser {
   id: string
   email: string
+  /** As given at sign-up; the profile is only made at the first sign-in, maybe on another device. */
+  name?: string
 }
 
 export type AuthOutcome = { ok: true; user: AuthUser } | { ok: false; error: AuthError }
@@ -39,7 +41,8 @@ export interface Claim {
 
 /** Everything the sync engine needs from the server; Supabase in the app, a fake in tests. */
 export interface Remote {
-  signUp(email: string, password: string, captchaToken?: string): Promise<AuthOutcome>
+  signUp(email: string, password: string, name: string, captchaToken?: string, termsVersion?: string): Promise<AuthOutcome>
+  resendConfirmation(email: string, captchaToken?: string): Promise<AuthError | null>
   signIn(email: string, password: string, captchaToken?: string): Promise<AuthOutcome>
   signOut(): Promise<void>
   requestPasswordReset(email: string, redirectTo: string, captchaToken?: string): Promise<AuthError | null>
