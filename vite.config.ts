@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }
 
 /**
  * The completion sound of the published site can't be redistributed with the source,
@@ -95,6 +96,8 @@ export default defineConfig(({ mode }) => {
     if (!anon) throw new Error('Use only the public publishable or legacy anon Supabase key in VITE_ variables.')
   }
   return {
+    // Goes with feedback. A release can name its build, such as VITE_APP_VERSION=0.1.0+abc1234.
+    define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(env.VITE_APP_VERSION?.trim() || version) },
     server: { host: '127.0.0.1', port: 4174, strictPort: true },
     preview: { host: '127.0.0.1', port: 4175, strictPort: true },
     plugins: [react(), tailwindcss(), serviceWorker(), apiFunctions()],

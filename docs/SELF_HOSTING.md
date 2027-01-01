@@ -3,7 +3,7 @@
 Local mode does not require infrastructure. For cloud evaluation, create a **new, empty** Supabase project and a separate deployment. Never use the database, project ref, OAuth clients, encryption key, hostname, client sessions, or backups of a private deployment. Never apply migrations to an existing project. Keep the public repository free of data and real configuration.
 
 1. Configure Supabase Auth email verification and secure redirect URLs; do not disable email confirmation. Test registration, account recovery and access between two disposable accounts.
-2. For a fresh project only, enable Data API, disable automatic API grants for new tables, and enable automatic RLS. Review and apply `supabase/schema.sql`, then `002` through `007` in order, then `010_explicit_api_grants.sql` to grant only the needed authenticated access, then `011` through `014` (invitation access, deletion of an owner's account, profile limits, accepted terms). Verify row-level security with separate authenticated accounts and all three sharing roles. The connector migrations `008` and `009` are optional; leave them disabled until OAuth has been reviewed for your own installation. The SQL files are not a migration plan for an existing deployment.
+2. For a fresh project only, enable Data API, disable automatic API grants for new tables, and enable automatic RLS. Review and apply `supabase/schema.sql`, then `002` through `007` in order, then `010_explicit_api_grants.sql` to grant only the needed authenticated access, then `011` through `015` (invitation access, deletion of an owner's account, profile limits, accepted terms, feedback). Verify row-level security with separate authenticated accounts and all three sharing roles. The connector migrations `008` and `009` are optional; leave them disabled until OAuth has been reviewed for your own installation. The SQL files are not a migration plan for an existing deployment.
 3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the frontend (see `.env.example`). Only a publishable key or legacy **anon** JWT belongs in the Vite config. Never expose a service-role key. Do not commit `.env` files.
 4. Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as server environment variables for `api/calendar.ts` and `api/mcp.ts`, using the same new project. For local server functions, export the server variables in the shell before launching Vite. In Vercel, configure them in that separate project only.
 5. For optional iCloud CalDAV, configure a new randomly generated 32-byte base64 `CALENDAR_SECRET_KEY` server-side (e.g. `openssl rand -base64 32`). Treat it as secret. Test only with disposable calendars/accounts. The calendar proxy uses an allowlist and encrypts app-specific passwords. Do not enable this integration before reviewing storage, request limits, and logging.
@@ -30,6 +30,23 @@ group by s.type;
 ```
 
 After `012` only personal spaces of deleted people and shared spaces with nobody but viewers can remain. They hold personal data nobody can manage: decide about deleting them yourself, after a backup.
+
+## Feedback
+
+After `015_feedback.sql` the sidebar shows «Обратная связь», and the people listed in `product_owners` also see «Обращения» (`/feedback`). Without the migration neither shows. The list of owners can only be changed from the database side, in the SQL Editor; replace the address with that of an existing account:
+
+```sql
+insert into public.product_owners (auth_id)
+select id from auth.users where lower(email) = lower('owner@example.com') and email_confirmed_at is not null
+on conflict do nothing
+returning auth_id;
+```
+
+One row back means it worked. To take the role away, delete the row from `product_owners`.
+
+What is stored: category, text, time, the author's profile id, app version, kind of device, browser and system with their main version, an optional screenshot, and the owner's status, priority, comment and link to the original. Task contents, page addresses, IP addresses and full user agents are not. Screenshots are redrawn as JPEG on the device (up to 512 KB), kept in a table without API access and limited to 10 per person and 50 MB in total; past that, messages are saved without the picture. Everything a person sent is deleted with their account. Nothing else is deleted automatically: the owner deletes single messages on the page. There are no email notifications.
+
+`VITE_APP_VERSION` names the build in new messages; the default is the version in `package.json`.
 
 ## SQL regression checks
 

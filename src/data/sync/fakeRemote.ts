@@ -1,8 +1,9 @@
 import { namesIn } from '@/domain/comments'
 import { assignmentRecipient, commentRecipients, type NotificationKind } from '@/domain/notifications'
+import type { Feedback, FeedbackDraft, FeedbackFilter, FeedbackTriage } from '@/domain/feedback'
 import type { InviteRole } from '@/domain/sharing'
 import type { Member, Space, User } from '@/domain/types'
-import type { InviteResult, LinkInvite } from '../repositories'
+import type { FeedbackOutcome, FeedbackService, InviteResult, LinkInvite } from '../repositories'
 import type { AuthOutcome, AuthUser, Claim, PushRow, Remote, RemoteRow, SkippedRow } from './remote'
 import type { AccountOutcome, CalendarRemote, RemoteCalendar, RemoteCalendarAccount } from './calendars'
 import type { RemoteIncoming, RemoteInvite, RemoteNotification, SharingRemote } from './sharing'
@@ -38,6 +39,10 @@ export class FakeServer {
   notifications: FakeNotification[] = []
   /** Connected iCloud accounts, by auth id; any account answers with the demo calendars below. */
   calendarAccounts: (RemoteCalendarAccount & { authId: string })[] = []
+  /** Dates as ISO, as the dev server keeps them. */
+  feedback: (Omit<Feedback, 'createdAt' | 'duplicates' | 'authorName' | 'authorEmail'> & { createdAt: string; screenshot?: string })[] = []
+  /** Auth ids. */
+  productOwners: string[] = []
   records = new Map<string, RemoteRow>()
   /** Reset emails sent: the link's address hash, as the server appends it. */
   mail: { email: string; redirectTo: string; hash: string }[] = []
@@ -83,7 +88,7 @@ export class FakeServer {
   }
 }
 
-export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
+export class FakeRemote implements Remote, SharingRemote, CalendarRemote, FeedbackService {
   private readonly server: FakeServer
   /** The signed-in account; public so the dev server can keep it across reloads. */
   authId: string | null = null
@@ -560,6 +565,89 @@ export class FakeRemote implements Remote, SharingRemote, CalendarRemote {
         { key: '/demo/project/', name: 'Проект', ics: ics([['Созвон Проект', 0, 12]]) },
       ],
     }
+  }
+
+  // Feedback, with the main rules of 015_feedback.sql.
+
+  private isProductOwner() {
+    return this.server.productOwners.includes(this.me())
+  }
+
+  private ownerOnly() {
+    this.check()
+    if (!this.isProductOwner()) throw new Error('not allowed')
+  }
+
+  async feedbackAccess() {
+    this.check()
+    const owner = this.isProductOwner()
+    return { owner, newCount: owner ? this.server.feedback.filter((f) => f.status === 'new').length : 0 }
+  }
+
+  async sendFeedback(draft: FeedbackDraft): Promise<FeedbackOutcome> {
+    if (!this.online) return { ok: false, error: 'network' }
+    const { server } = this
+    const authorId = server.userIdOf(this.me())
+    if (!authorId) return { ok: false, error: 'signed-out' }
+    if (server.feedback.some((f) => f.id === draft.id)) return { ok: true, screenshotKept: true }
+    const hourAgo = new Date(server.now().getTime() - 3_600_000).toISOString()
+    if (server.feedback.filter((f) => f.authorId === authorId && f.createdAt > hourAgo).length >= 5) return { ok: false, error: 'rate-limit' }
+    server.feedback.push({
+      ...draft,
+      number: Math.max(0, ...server.feedback.map((f) => f.number)) + 1,
+      authorId,
+      createdAt: server.now().toISOString(),
+      hasScreenshot: draft.screenshot !== undefined,
+      status: 'new',
+      priority: 0,
+      note: '',
+      duplicateOf: null,
+    })
+    return { ok: true, screenshotKept: true }
+  }
+
+  async listFeedback(filter: FeedbackFilter, before: number | null, limit: number): Promise<Feedback[]> {
+    this.ownerOnly()
+    const { server } = this
+    return server.feedback
+      .filter((f) => (filter.category === 'any' || f.category === filter.category) && (filter.status === 'any' || f.status === filter.status))
+      .filter((f) => before === null || f.number < before)
+      .sort((a, b) => b.number - a.number)
+      .slice(0, limit)
+      .map((f) => {
+        const author = server.profiles.find((p) => p.id === f.authorId)
+        return {
+          ...f,
+          createdAt: new Date(f.createdAt),
+          authorName: author?.name ?? '',
+          authorEmail: server.emailOf(author?.authId ?? ''),
+          duplicates: server.feedback.filter((d) => d.duplicateOf === f.number).length,
+        }
+      })
+  }
+
+  async feedbackScreenshot(id: string) {
+    this.ownerOnly()
+    return this.server.feedback.find((f) => f.id === id)?.screenshot ?? null
+  }
+
+  async updateFeedback(id: string, triage: FeedbackTriage) {
+    this.ownerOnly()
+    const item = this.server.feedback.find((f) => f.id === id)
+    if (!item) return
+    let duplicateOf = triage.duplicateOf
+    if (duplicateOf !== null) {
+      const original = this.server.feedback.find((f) => f.number === duplicateOf)
+      duplicateOf = original?.duplicateOf ?? original?.number ?? null
+      if (duplicateOf === null || duplicateOf === item.number) throw new Error('bad original')
+      for (const f of this.server.feedback) if (f.duplicateOf === item.number) f.duplicateOf = duplicateOf
+    }
+    Object.assign(item, triage, { duplicateOf })
+  }
+
+  async deleteFeedback(id: string) {
+    this.ownerOnly()
+    this.server.feedback = this.server.feedback.filter((f) => f.id !== id)
   }
 
   async updateProfile(name: string, avatar: string | null) {

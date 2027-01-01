@@ -54,6 +54,20 @@ export function SidebarItem({ to, label, count, marked, depth = 0, badge, action
   )
 }
 
+/** Looks like an item, but opens something over the page instead of going to one. */
+export function SidebarButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`hover-tint grid h-[30px] w-full grid-cols-[12px_1fr] items-center rounded-sm pr-2 text-left text-ui max-md:h-10 ${DEPTH_PADDING[0]}`}
+    >
+      <span />
+      <span className="truncate">{label}</span>
+    </button>
+  )
+}
+
 /** The «⋯» trigger for row actions; forwards its ref so menus can anchor to it. */
 export const RowActionsButton = forwardRef<HTMLButtonElement, { label: string } & ButtonHTMLAttributes<HTMLButtonElement>>(
   function RowActionsButton({ label, ...props }, ref) {

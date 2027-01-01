@@ -1,5 +1,6 @@
 import type { BackupData } from '@/domain/backup'
 import type { Session } from '@/domain/session'
+import type { Feedback, FeedbackDraft, FeedbackFilter, FeedbackTriage } from '@/domain/feedback'
 import type { InviteRole } from '@/domain/sharing'
 import type { AppNotification } from '@/domain/notifications'
 import type { Comment, Folder, List, Member, OwnedKeys, Settings, Space, Tag, Task, User } from '@/domain/types'
@@ -277,6 +278,25 @@ export interface SharingService {
   readNotifications(ids: string[] | 'all'): Promise<void>
 }
 
+export type FeedbackError = 'rate-limit' | 'signed-out' | 'network' | 'unknown'
+
+/** `screenshotKept` is false when the server had no room for the picture. */
+export type FeedbackOutcome = { ok: true; screenshotKept: boolean } | { ok: false; error: FeedbackError }
+
+/** Messages to the people who make TrackMe. Lives only on the server. */
+export interface FeedbackService {
+  /** Null when the server doesn't take feedback (no 015_feedback.sql). */
+  feedbackAccess(): Promise<{ owner: boolean; newCount: number } | null>
+  sendFeedback(draft: FeedbackDraft): Promise<FeedbackOutcome>
+  // The rest is for the product owner; the server refuses anyone else.
+  /** Newest first; the next page is `before` the last number. */
+  listFeedback(filter: FeedbackFilter, before: number | null, limit: number): Promise<Feedback[]>
+  /** JPEG in base64. */
+  feedbackScreenshot(id: string): Promise<string | null>
+  updateFeedback(id: string, triage: FeedbackTriage): Promise<void>
+  deleteFeedback(id: string): Promise<void>
+}
+
 export interface Repositories {
   tasks: TaskRepository
   lists: ListRepository
@@ -290,4 +310,6 @@ export interface Repositories {
   account: AccountService
   calendars: CalendarService
   sharing: SharingService
+  /** Null without a server. */
+  feedback: FeedbackService | null
 }

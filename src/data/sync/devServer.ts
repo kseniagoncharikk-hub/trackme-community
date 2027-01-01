@@ -4,7 +4,7 @@ import { FakeRemote, FakeServer } from './fakeRemote'
  * `vite --mode fake`: the test server inside the page, kept in localStorage, so the
  * UI can be tried with several accounts without touching the real project.
  * Seeded with Анна (anna@test.local / secret1), who shares «STUDIO (демо)» with
- * me@test.local; the link is /invite/dev-invite. Never part of a real build.
+ * me@test.local; the link is /invite/dev-invite. Анна also reads the feedback, at /feedback. Never part of a real build.
  */
 const KEY = 'trackme-community.devServer'
 const AUTH_KEY = 'trackme-community.devAuth'
@@ -19,6 +19,7 @@ interface Saved {
   /** Missing in servers saved before comments. */
   notifications?: FakeServer['notifications']
   calendarAccounts?: FakeServer['calendarAccounts']
+  feedback?: FakeServer['feedback']
 }
 
 const revive = <T extends { createdAt: Date; updatedAt: Date }>(rows: T[]) =>
@@ -26,6 +27,7 @@ const revive = <T extends { createdAt: Date; updatedAt: Date }>(rows: T[]) =>
 
 function load(): FakeServer {
   const server = new FakeServer()
+  server.productOwners = ['dev-anna-auth']
   const raw = localStorage.getItem(KEY)
   if (!raw) return seed(server)
   const saved = JSON.parse(raw) as Saved
@@ -37,6 +39,7 @@ function load(): FakeServer {
   server.invites = saved.invites
   server.notifications = saved.notifications ?? []
   server.calendarAccounts = saved.calendarAccounts ?? []
+  server.feedback = saved.feedback ?? []
   return server
 }
 
@@ -50,6 +53,7 @@ function save(server: FakeServer) {
     invites: server.invites,
     notifications: server.notifications,
     calendarAccounts: server.calendarAccounts,
+    feedback: server.feedback,
   }
   localStorage.setItem(KEY, JSON.stringify(saved))
 }
@@ -122,6 +126,6 @@ export function devRemote(): FakeRemote {
 }
 
 function pick(fresh: FakeServer) {
-  const { accounts, profiles, spaces, members, records, invites, notifications, calendarAccounts } = fresh
-  return { accounts, profiles, spaces, members, records, invites, notifications, calendarAccounts }
+  const { accounts, profiles, spaces, members, records, invites, notifications, calendarAccounts, feedback } = fresh
+  return { accounts, profiles, spaces, members, records, invites, notifications, calendarAccounts, feedback }
 }

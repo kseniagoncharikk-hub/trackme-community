@@ -73,3 +73,29 @@ describe('CAPTCHA', () => {
     expect(sent).toEqual(['one', 'two', 'three', 'four'].map((captcha_token) => ({ captcha_token })))
   })
 })
+
+describe('feedback', () => {
+  const answer = (status: number, body: unknown) => {
+    vi.useRealTimers()
+    vi.stubGlobal('fetch', async () => Response.json(body, { status }))
+    return new SupabaseRemote('https://project.example', 'key')
+  }
+  const draft = { id: 'f', category: 'bug', text: 'x', appVersion: '1', device: 'phone', browser: 'b' } as const
+
+  it('is off on a server without the migration, and only there', async () => {
+    expect(await answer(404, { code: 'PGRST202', message: 'Could not find the function' }).feedbackAccess()).toBeNull()
+    expect(await answer(200, { owner: false, new: 0 }).feedbackAccess()).toEqual({ owner: false, newCount: 0 })
+    await expect(answer(500, { code: 'XX000', message: 'broken' }).feedbackAccess()).rejects.toBeTruthy()
+  })
+
+  it.each([
+    [200, true, { ok: true, screenshotKept: true }],
+    [200, false, { ok: true, screenshotKept: false }],
+    [400, { code: 'P0001', message: 'too often' }, { ok: false, error: 'rate-limit' }],
+    [401, { code: 'PGRST303', message: 'JWT expired' }, { ok: false, error: 'signed-out' }],
+    [400, { code: '23514', message: 'check' }, { ok: false, error: 'unknown' }],
+  ])('tells outcomes apart: %s %j', async (status, body, outcome) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await answer(status, body).sendFeedback(draft)).toEqual(outcome)
+  })
+})
