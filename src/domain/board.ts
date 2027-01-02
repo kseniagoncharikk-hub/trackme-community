@@ -4,9 +4,11 @@ import type { BoardColumn, List, Task } from './types'
 /** The column of completed tasks: every board has it, and a task is in it exactly when it's done. */
 export const DONE_COLUMN = 'done'
 
+const DEFAULT_HOME = 'todo'
+
 /** The board of a list whose columns nobody has changed; nothing is stored until someone does. */
 export const DEFAULT_COLUMNS: readonly BoardColumn[] = [
-  { id: 'todo', name: 'К выполнению' },
+  { id: DEFAULT_HOME, name: 'К выполнению' },
   { id: 'doing', name: 'В работе' },
   { id: DONE_COLUMN, name: 'Готово' },
 ]
@@ -33,11 +35,26 @@ export function columnsOf(list: Pick<List, 'columns'>): readonly BoardColumn[] {
   return seen.has(DONE_COLUMN) && columns.length > 1 ? columns : DEFAULT_COLUMNS
 }
 
-/** The task's column. One that no longer exists, or none at all, means the first open column. */
+/**
+ * The open column for cards without one of their own. It is a certain column, not the
+ * leftmost one: otherwise moving columns around would carry those cards from stage to stage.
+ */
+export function homeColumn(columns: readonly BoardColumn[]): BoardColumn | undefined {
+  const open = columns.filter((c) => c.id !== DONE_COLUMN)
+  return open.find((c) => c.home) ?? open.find((c) => c.id === DEFAULT_HOME) ?? open[0]
+}
+
+/** Writes the home column down before a change that could make another one look like it. */
+function pinHome(columns: readonly BoardColumn[]): BoardColumn[] {
+  const home = homeColumn(columns)
+  return columns.map((c) => (c === home && !c.home && c.id !== DEFAULT_HOME ? { ...c, home: true } : c))
+}
+
+/** The task's column. One that no longer exists, or none at all, means the home column. */
 export function columnOf(task: Task, columns: readonly BoardColumn[]): string {
   if (task.status === 'done') return DONE_COLUMN
-  const open = columns.filter((c) => c.id !== DONE_COLUMN)
-  return (open.find((c) => c.id === task.columnId) ?? open[0])?.id ?? DONE_COLUMN
+  const own = columns.find((c) => c.id === task.columnId && c.id !== DONE_COLUMN)
+  return (own ?? homeColumn(columns))?.id ?? DONE_COLUMN
 }
 
 function compareOnBoard(a: Task, b: Task): number {
@@ -55,6 +72,19 @@ export function boardCards(tasks: readonly Task[], listId: string, columns: read
   }
   for (const [id, column] of cards) column.sort(id === DONE_COLUMN ? compareDone : compareOnBoard)
   return cards
+}
+
+/**
+ * A done task taken off the board. Nothing is deleted: the list still shows it as completed.
+ * Completing it again later puts it back, so there is no mark to clean up.
+ */
+export function isCleared(task: Task): boolean {
+  return task.status === 'done' && task.clearedAt !== undefined && task.clearedAt >= (task.completedAt?.getTime() ?? 0)
+}
+
+/** The mark for tasks being cleared; another device's clock may have completed them «later» than now. */
+export function clearMark(tasks: readonly Task[], now: Date): number {
+  return Math.max(now.getTime(), ...tasks.map((t) => t.completedAt?.getTime() ?? 0))
 }
 
 /**
@@ -87,16 +117,18 @@ export function renameColumn(columns: readonly BoardColumn[], id: string, name: 
 
 /** A new column goes right before the done one. */
 export function addColumn(columns: readonly BoardColumn[], column: BoardColumn): BoardColumn[] {
-  const at = columns.findIndex((c) => c.id === DONE_COLUMN)
-  return [...columns.slice(0, at), { ...column, name: cleanName(column.name) }, ...columns.slice(at)]
+  const pinned = pinHome(columns)
+  const at = pinned.findIndex((c) => c.id === DONE_COLUMN)
+  return [...pinned.slice(0, at), { ...column, name: cleanName(column.name) }, ...pinned.slice(at)]
 }
 
-export function shiftColumn(columns: readonly BoardColumn[], id: string, by: -1 | 1): BoardColumn[] {
-  const from = columns.findIndex((c) => c.id === id)
-  const next = [...columns]
-  const [column] = next.splice(from, 1)
-  if (from < 0 || !column || from + by < 0 || from + by > next.length) return [...columns]
-  next.splice(from + by, 0, column)
+/** Puts a column at `to`, counted among the columns as they will stand; past an edge it stays at the edge. */
+export function moveColumn(columns: readonly BoardColumn[], id: string, to: number): BoardColumn[] {
+  const pinned = pinHome(columns)
+  const column = pinned.find((c) => c.id === id)
+  if (!column) return [...columns]
+  const next = pinned.filter((c) => c.id !== id)
+  next.splice(Math.max(0, to), 0, column)
   return next
 }
 
@@ -105,7 +137,7 @@ export function canRemoveColumn(columns: readonly BoardColumn[], id: string): bo
   return id !== DONE_COLUMN && columns.length > 2
 }
 
-/** Tasks of the removed column aren't touched: `columnOf` puts them into the first one. */
+/** Tasks of the removed column aren't touched: `columnOf` puts them into the home one. */
 export function removeColumn(columns: readonly BoardColumn[], id: string): BoardColumn[] {
-  return canRemoveColumn(columns, id) ? columns.filter((c) => c.id !== id) : [...columns]
+  return canRemoveColumn(columns, id) ? pinHome(pinHome(columns).filter((c) => c.id !== id)) : [...columns]
 }

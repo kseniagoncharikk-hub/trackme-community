@@ -11,12 +11,12 @@ const data: BackupData = {
   users: [partner],
   lists: [
     { id: 'in', name: 'Входящие', defaultView: 'list', order: -1, isInbox: true, ...TEST_OWNER },
-    { id: 'work', name: 'Работа', defaultView: 'list', order: 0, folderId: 'f', columns: [{ id: 'todo', name: 'Идеи' }, { id: 'done', name: 'Сдано' }], ...TEST_OWNER, createdBy: 'partner' },
+    { id: 'work', name: 'Работа', defaultView: 'list', order: 0, folderId: 'f', columns: [{ id: 'todo', name: 'Идеи', home: true }, { id: 'done', name: 'Сдано' }], ...TEST_OWNER, createdBy: 'partner' },
   ],
   folders: [{ id: 'f', name: 'Проекты', order: 0, ...TEST_OWNER }],
   tags: [{ id: 'tag', name: 'срочно', ...TEST_OWNER }],
   tasks: [
-    makeTask({ id: 'a', dueDate: '2026-10-06', dueTime: '15:00', tags: ['tag'], assignedTo: 'partner', completedAt: new Date(2026, 9, 6, 9), status: 'done' }),
+    makeTask({ id: 'a', dueDate: '2026-10-06', dueTime: '15:00', tags: ['tag'], assignedTo: 'partner', completedAt: new Date(2026, 9, 6, 9), status: 'done', clearedAt: 1_791_300_000_000 }),
     makeTask({ id: 'c', columnId: 'todo', boardOrder: 1.5 }),
     makeTask({ id: 'b', parentId: 'a', timeLog: [{ start: new Date(2026, 9, 6, 10), end: new Date(2026, 9, 6, 10, 25) }] }),
   ],

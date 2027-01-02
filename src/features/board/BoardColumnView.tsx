@@ -1,5 +1,5 @@
-import { useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { canRemoveColumn, DONE_COLUMN, MAX_COLUMN_NAME, removeColumn, renameColumn, shiftColumn } from '@/domain/board'
+import { useRef, useState, type CSSProperties, type DragEvent, type PointerEvent, type ReactNode } from 'react'
+import { canRemoveColumn, DONE_COLUMN, homeColumn, MAX_COLUMN_NAME, moveColumn, removeColumn, renameColumn } from '@/domain/board'
 import type { BoardColumn, List } from '@/domain/types'
 import { pluralRu } from '@/lib/plural'
 import { useListsStore } from '@/stores/listsStore'
@@ -20,28 +20,40 @@ interface BoardColumnViewProps {
   onDragOver: (e: DragEvent) => void
   onDrop: (e: DragEvent) => void
   onAdd: (text: string) => void
+  /** The column itself is being dragged. */
+  dragging: boolean
+  style?: CSSProperties
+  onHeaderPress: (e: PointerEvent<HTMLElement>) => void
+  /** A line between the header and the cards. */
+  toolbar?: ReactNode
   children: ReactNode
 }
 
 /** A column: its name and menu, the cards, and the field for a new one. */
 export function BoardColumnView(props: BoardColumnViewProps) {
-  const { list, columns, column, count, editable, target, renaming, onRenaming, onDragOver, onDrop, onAdd, children } = props
+  const { list, columns, column, count, editable, target, renaming, onRenaming, onDragOver, onDrop, onAdd, dragging, style, onHeaderPress, toolbar, children } = props
   const updateColumns = useListsStore((s) => s.updateColumns)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const index = columns.findIndex((c) => c.id === column.id)
   const remove = () => void updateColumns(list.id, (c) => removeColumn(c, column.id))
-  const firstOpen = columns.find((c) => c.id !== DONE_COLUMN && c.id !== column.id)
+  const heir = homeColumn(removeColumn(columns, column.id))
 
   return (
     <section
       aria-label={column.name}
       onDragOver={onDragOver}
       onDrop={onDrop}
+      style={style}
       className={`flex max-h-full min-w-0 flex-[1_0_236px] snap-start flex-col rounded-md border bg-select p-2 max-md:flex-[0_0_min(306px,calc(100vw-64px))] md:max-w-[300px] ${
-        target ? 'border-ink-3' : 'border-transparent'
+        dragging ? 'border-ink shadow-lg' : target ? 'border-ink-3' : 'border-transparent'
       }`}
     >
-      <div className="flex min-h-7 shrink-0 items-center gap-2 pb-1.5 pl-2 text-ui font-semibold">
+      <div
+        onPointerDown={editable ? onHeaderPress : undefined}
+        className={`flex min-h-7 shrink-0 items-center gap-2 pb-1.5 pl-2 text-ui font-semibold ${
+          editable ? `select-none [-webkit-touch-callout:none] ${dragging ? 'cursor-grabbing' : 'cursor-grab'}` : ''
+        }`}
+      >
         <h2 className="min-w-0 flex-1">
           {renaming ? (
             <InlineInput
@@ -58,9 +70,16 @@ export function BoardColumnView(props: BoardColumnViewProps) {
           ) : editable ? (
             <button
               type="button"
-              title="Переименовать колонку"
+              title="Нажмите, чтобы переименовать, или перетащите колонку"
               onClick={() => onRenaming(true)}
-              className="hover-tint -ml-1.5 block h-[26px] max-w-full cursor-text truncate rounded-sm px-1.5 text-left"
+              onKeyDown={(e) => {
+                // The same move without a mouse.
+                const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+                if (!by || !e.altKey) return
+                e.preventDefault()
+                void updateColumns(list.id, (c) => moveColumn(c, column.id, index + by))
+              }}
+              className="hover-tint -ml-1.5 block h-[26px] max-w-full cursor-[inherit] truncate rounded-sm px-1.5 text-left"
             >
               {column.name}
             </button>
@@ -72,6 +91,7 @@ export function BoardColumnView(props: BoardColumnViewProps) {
         {editable ? (
           <Menu>
             <MenuTrigger
+              data-no-drag
               aria-label={`Действия с колонкой «${column.name}»`}
               className="hover-tint mono grid size-7 shrink-0 place-items-center rounded-sm text-mono font-normal text-ink-2 max-md:size-9"
             >
@@ -80,15 +100,6 @@ export function BoardColumnView(props: BoardColumnViewProps) {
             <MenuContent align="end">
               <MenuItem handoffFocus onSelect={() => onRenaming(true)}>
                 Переименовать
-              </MenuItem>
-              <MenuItem disabled={index === 0} onSelect={() => void updateColumns(list.id, (c) => shiftColumn(c, column.id, -1))}>
-                Сдвинуть влево
-              </MenuItem>
-              <MenuItem
-                disabled={index === columns.length - 1}
-                onSelect={() => void updateColumns(list.id, (c) => shiftColumn(c, column.id, 1))}
-              >
-                Сдвинуть вправо
               </MenuItem>
               {column.id !== DONE_COLUMN ? (
                 <MenuItem
@@ -104,6 +115,8 @@ export function BoardColumnView(props: BoardColumnViewProps) {
         ) : null}
       </div>
 
+      {toolbar}
+
       <div className="min-h-2 overflow-y-auto [scrollbar-width:thin]">{children}</div>
 
       {editable ? <AddCard onAdd={onAdd} /> : null}
@@ -111,7 +124,7 @@ export function BoardColumnView(props: BoardColumnViewProps) {
       <ConfirmDialog
         open={confirmDelete}
         title={`Удалить колонку «${column.name}»?`}
-        description={`${count} ${pluralRu(count, ['задача перейдёт', 'задачи перейдут', 'задач перейдут'])} в «${firstOpen?.name ?? ''}».`}
+        description={`${count} ${pluralRu(count, ['задача перейдёт', 'задачи перейдут', 'задач перейдут'])} в «${heir?.name ?? ''}».`}
         confirmLabel="Удалить колонку"
         onOpenChange={setConfirmDelete}
         onConfirm={remove}

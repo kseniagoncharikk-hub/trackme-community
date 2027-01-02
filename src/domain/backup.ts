@@ -158,6 +158,7 @@ function parseTask(v: unknown, i: number, ctx: ParseCtx): Task {
       completedAt: optDate(v, 'completedAt', where),
       columnId: optStr(v, 'columnId', where),
       boardOrder: v.boardOrder === undefined ? undefined : num(v, 'boardOrder', where),
+      clearedAt: v.clearedAt === undefined ? undefined : num(v, 'clearedAt', where),
       // A running timer isn't restored: the copy is of what was done.
       timeLog: parseTimeLog(v, where),
     },
@@ -180,7 +181,7 @@ function parseColumns(r: Rec, where: string): BoardColumn[] | undefined {
   if (!Array.isArray(v)) fail(where, 'поле columns должно быть списком')
   return v.map((c) => {
     if (!isRecord(c)) fail(where, 'колонка в columns не объект')
-    return { id: str(c, 'id', where), name: str(c, 'name', where) }
+    return withOptional<BoardColumn>({ id: str(c, 'id', where), name: str(c, 'name', where) }, { home: c.home === true ? true : undefined })
   })
 }
 
