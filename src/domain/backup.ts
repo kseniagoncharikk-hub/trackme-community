@@ -1,6 +1,6 @@
 import { isDateKey, isTimeOfDay } from './date'
 import type { TimeEntry } from './focus'
-import type { Folder, List, Owned, Priority, Space, Tag, Task, TaskStatus, User, ViewType } from './types'
+import type { BoardColumn, Folder, List, Owned, Priority, Space, Tag, Task, TaskStatus, User, ViewType } from './types'
 
 export const BACKUP_FORMAT = 'trackme-backup'
 export const BACKUP_VERSION = 2
@@ -156,6 +156,8 @@ function parseTask(v: unknown, i: number, ctx: ParseCtx): Task {
       waitingSince: optDate(v, 'waitingSince', where),
       waitingFor: optStr(v, 'waitingFor', where),
       completedAt: optDate(v, 'completedAt', where),
+      columnId: optStr(v, 'columnId', where),
+      boardOrder: v.boardOrder === undefined ? undefined : num(v, 'boardOrder', where),
       // A running timer isn't restored: the copy is of what was done.
       timeLog: parseTimeLog(v, where),
     },
@@ -169,6 +171,16 @@ function parseTimeLog(r: Rec, where: string): TimeEntry[] | undefined {
   return v.map((e) => {
     if (!isRecord(e)) fail(where, 'запись в timeLog не объект')
     return { start: date(e, 'start', where), end: date(e, 'end', where) }
+  })
+}
+
+function parseColumns(r: Rec, where: string): BoardColumn[] | undefined {
+  const v = r.columns
+  if (v === undefined) return undefined
+  if (!Array.isArray(v)) fail(where, 'поле columns должно быть списком')
+  return v.map((c) => {
+    if (!isRecord(c)) fail(where, 'колонка в columns не объект')
+    return { id: str(c, 'id', where), name: str(c, 'name', where) }
   })
 }
 
@@ -191,6 +203,7 @@ function parseList(v: unknown, i: number, ctx: ParseCtx): List {
       color: optStr(v, 'color', where),
       folderId: optStr(v, 'folderId', where),
       isInbox: isInbox ? true : undefined,
+      columns: parseColumns(v, where),
     },
   )
 }

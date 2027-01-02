@@ -14,6 +14,13 @@ export interface NewTaskInput {
   priority?: Priority
   tags?: string[]
   duration?: number
+  /** Added on the board: into this column, at its end. */
+  columnId?: string
+}
+
+/** Place on the board; tasks never moved there stand in the order they were added. */
+export function boardPosition(task: Task): number {
+  return task.boardOrder !== undefined && Number.isFinite(task.boardOrder) ? task.boardOrder : task.order
 }
 
 export function createTaskDraft(input: NewTaskInput, siblings: readonly Task[]): TaskDraft {
@@ -30,6 +37,10 @@ export function createTaskDraft(input: NewTaskInput, siblings: readonly Task[]):
   if (input.dueDate) draft.dueDate = input.dueDate
   if (input.dueDate && input.dueTime) draft.dueTime = input.dueTime
   if (input.duration) draft.duration = input.duration
+  if (input.columnId) {
+    draft.columnId = input.columnId
+    draft.boardOrder = nextOrder(siblings.map((t) => ({ order: boardPosition(t) })))
+  }
   return draft
 }
 
