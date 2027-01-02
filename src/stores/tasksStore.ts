@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { Draft } from '@/data'
 import { currentTimer, newTimer, stopEntries, type TimerMode } from '@/domain/focus'
-import { boardCards, columnsOf, DONE_COLUMN, placeCard } from '@/domain/board'
+import { boardCards, clearMark, columnsOf, DONE_COLUMN, isCleared, placeCard } from '@/domain/board'
 import { completionPatch, createTaskDraft, waitingPatch, type NewTaskInput } from '@/domain/tasks'
 import type { Task } from '@/domain/types'
 import { createLoader } from './loader'
@@ -30,6 +30,10 @@ interface TasksState {
    * The done column completes the task, any other brings it back to work.
    */
   placeOnBoard: (id: string, columnId: string, beforeId: string | null) => Promise<void>
+  /** Takes the done cards of a list off its board; the tasks themselves stay. */
+  clearDone: (listId: string) => Promise<void>
+  /** Puts cleared cards back into the done column. */
+  restoreCleared: (ids: string[]) => Promise<void>
   /** Deletes the task with its subtasks. */
   deleteTask: (id: string) => Promise<void>
   /** Starts the focus timer on a task; a timer running on another task stops first. */
@@ -153,6 +157,20 @@ export const useTasksStore = create<TasksState>()((set, get) => {
       for (const [cardId, boardOrder] of placeCard(column, id, beforeId)) {
         await patchMany([cardId], cardId === id ? { ...back, columnId, boardOrder } : { boardOrder })
       }
+    },
+
+    clearDone: async (listId) => {
+      await loader.load()
+      const list = useListsStore.getState().lists.find((l) => l.id === listId)
+      if (!list) return
+      const done = boardCards(get().tasks, listId, columnsOf(list)).get(DONE_COLUMN) ?? []
+      const shown = done.filter((t) => !isCleared(t))
+      await patchMany(shown.map((t) => t.id), { clearedAt: clearMark(shown, new Date()) })
+    },
+
+    restoreCleared: async (ids) => {
+      await loader.load()
+      await patchMany(ids, { clearedAt: undefined })
     },
 
     startTimer: async (id, mode) => {

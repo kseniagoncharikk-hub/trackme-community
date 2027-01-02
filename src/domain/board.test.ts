@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   addColumn,
   boardCards,
+  clearMark,
   columnOf,
   columnsOf,
   DEFAULT_COLUMNS,
   DONE_COLUMN,
+  isCleared,
+  moveColumn,
   placeCard,
   removeColumn,
   renameColumn,
-  shiftColumn,
 } from './board'
 import { createTaskDraft } from './tasks'
 import { makeTask } from './testing'
@@ -62,7 +64,7 @@ describe('columnOf', () => {
   })
 
   it('the first open column counts when the done one is first', () => {
-    expect(columnOf(makeTask(), shiftColumn(shiftColumn(DEFAULT_COLUMNS, DONE_COLUMN, -1), DONE_COLUMN, -1))).toBe('todo')
+    expect(columnOf(makeTask(), moveColumn(DEFAULT_COLUMNS, DONE_COLUMN, 0))).toBe('todo')
   })
 })
 
@@ -120,14 +122,46 @@ describe('changing columns', () => {
   })
 
   it('shifts within the board only', () => {
-    expect(ids(shiftColumn(four, 'wait', -1))).toEqual(['todo', 'wait', 'doing', DONE_COLUMN])
-    expect(ids(shiftColumn(four, DONE_COLUMN, 1))).toEqual(ids(four))
-    expect(ids(shiftColumn(four, 'todo', -1))).toEqual(ids(four))
+    expect(ids(moveColumn(four, 'wait', 1))).toEqual(['todo', 'wait', 'doing', DONE_COLUMN])
+    expect(ids(moveColumn(four, 'todo', 2))).toEqual(['doing', 'wait', 'todo', DONE_COLUMN])
+    expect(ids(moveColumn(four, DONE_COLUMN, 9))).toEqual(ids(four))
+    expect(ids(moveColumn(four, 'todo', -1))).toEqual(ids(four))
+  })
+
+  it('leaves cards where they are when columns change places', () => {
+    const loose = makeTask()
+    const wasAt = (columns: readonly BoardColumn[]) => columnOf(loose, columns)
+    expect(wasAt(moveColumn(four, 'todo', 2))).toBe('todo')
+    const noTodo = removeColumn(four, 'todo')
+    expect(wasAt(noTodo)).toBe('doing')
+    expect(wasAt(moveColumn(noTodo, 'doing', 2))).toBe('doing')
+    const doneFirst = moveColumn(noTodo, DONE_COLUMN, 0)
+    expect(wasAt(addColumn(doneFirst, { id: 'new', name: 'Новая' }))).toBe('doing')
+    // Boards changed before the home column was written down.
+    const old = noTodo.map(({ id, name }) => ({ id, name }))
+    expect(wasAt(moveColumn(old, 'wait', 0))).toBe('doing')
   })
 
   it('keeps the done column and the last open one', () => {
     expect(ids(removeColumn(four, DONE_COLUMN))).toEqual(ids(four))
     const two = removeColumn(DEFAULT_COLUMNS, 'doing')
     expect(ids(removeColumn(two, 'todo'))).toEqual(['todo', DONE_COLUMN])
+  })
+})
+
+describe('clearing the done column', () => {
+  const at = (hour: number) => new Date(2027, 0, 2, hour)
+
+  it('hides what was done before, until the task is done again', () => {
+    const task = makeTask({ status: 'done', completedAt: at(10), clearedAt: at(12).getTime() })
+    expect(isCleared(task)).toBe(true)
+    expect(isCleared({ ...task, status: 'active', completedAt: undefined })).toBe(false)
+    expect(isCleared({ ...task, completedAt: at(13) })).toBe(false)
+    expect(isCleared({ ...task, clearedAt: undefined })).toBe(false)
+  })
+
+  it('clears a task completed by a clock that runs ahead', () => {
+    const ahead = makeTask({ status: 'done', completedAt: at(15) })
+    expect(isCleared({ ...ahead, clearedAt: clearMark([ahead], at(12)) })).toBe(true)
   })
 })

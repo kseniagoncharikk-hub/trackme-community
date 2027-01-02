@@ -87,6 +87,8 @@ export interface Task extends Owned {
   columnId?: string
   /** Place among the cards of its column; `order` until the card is first moved. */
   boardOrder?: number
+  /** When the done card was cleared off the board, in ms since the epoch; see `isCleared`. */
+  clearedAt?: number
   completedAt?: Date
   /** Time spent, written by the focus timer. */
   timeLog?: TimeEntry[]
@@ -97,6 +99,8 @@ export interface Task extends Owned {
 export interface BoardColumn {
   id: string
   name: string
+  /** Holds the cards nobody has put anywhere; missing while that is the default first column. See `homeColumn`. */
+  home?: true
 }
 
 export interface List extends Owned {

@@ -27,9 +27,11 @@ interface BoardCardProps {
   onDragStart: () => void
   onDragEnd: () => void
   onMove: () => void
+  /** For a card cleared off the board: puts it back. */
+  onRestore?: () => void
 }
 
-export function BoardCard({ task, ctx, selected, dragging, draggable, onSelect, onDragStart, onDragEnd, onMove }: BoardCardProps) {
+export function BoardCard({ task, ctx, selected, dragging, draggable, onSelect, onDragStart, onDragEnd, onMove, onRestore }: BoardCardProps) {
   const { checked, completing, toggle } = useCompleteTask(task)
   const me = useSessionStore((s) => s.currentUserId)
   const spent = useTimeSpent(task)
@@ -124,6 +126,20 @@ export function BoardCard({ task, ctx, selected, dragging, draggable, onSelect, 
               </span>
             ) : null}
           </div>
+        ) : null}
+
+        {onRestore && editable ? (
+          <button
+            type="button"
+            aria-label={`Вернуть на доску: ${task.title}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onRestore()
+            }}
+            className="hover-tint -my-1 ml-4.5 h-7 self-start rounded-sm px-1.5 text-ui text-ink-2 max-md:h-9"
+          >
+            Вернуть
+          </button>
         ) : null}
       </article>
     </TaskContextMenu>

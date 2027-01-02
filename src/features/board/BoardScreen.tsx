@@ -1,6 +1,6 @@
-import { Fragment, useMemo, useState, type DragEvent, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { addColumn, boardCards, columnOf, columnsOf, DONE_COLUMN } from '@/domain/board'
+import { addColumn, boardCards, columnOf, columnsOf, DONE_COLUMN, isCleared, moveColumn } from '@/domain/board'
 import { todayKey } from '@/domain/date'
 import { subtaskProgress } from '@/domain/tasks'
 import type { List, Task } from '@/domain/types'
@@ -15,7 +15,9 @@ import { useTasksStore } from '@/stores/tasksStore'
 import { PageHeader } from '@/ui/PageHeader'
 import { BoardCard, type CardContext } from './BoardCard'
 import { BoardColumnView } from './BoardColumnView'
+import { DoneToolbar } from './DoneToolbar'
 import { MoveSheet } from './MoveSheet'
+import { useColumnDrag } from './useColumnDrag'
 import { useMoveCard } from './useMoveCard'
 
 /** How many done cards show at first: that column only grows. */
@@ -33,6 +35,8 @@ interface BoardScreenProps {
 export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
   const tasks = useTasksStore((s) => s.tasks)
   const toggleDone = useTasksStore((s) => s.toggleDone)
+  const clearDone = useTasksStore((s) => s.clearDone)
+  const restoreCleared = useTasksStore((s) => s.restoreCleared)
   const tags = useTagsStore((s) => s.tags)
   const updateColumns = useListsStore((s) => s.updateColumns)
   const [params, setParams] = useSearchParams()
@@ -44,6 +48,8 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [moving, setMoving] = useState<string | null>(null)
   const [doneShown, setDoneShown] = useState(DONE_SHOWN)
+  const [showCleared, setShowCleared] = useState(false)
+  const scroller = useRef<HTMLDivElement>(null)
   const [touch] = useState(() => window.matchMedia('(hover: none)').matches)
 
   // Roles arrive after the lists do: reading them here redraws the board then.
@@ -51,6 +57,15 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
   const editable = canEditSpace(list.spaceId)
   const columns = useMemo(() => columnsOf(list), [list])
   const cards = useMemo(() => boardCards(tasks, list.id, columns), [tasks, list.id, columns])
+  const done = cards.get(DONE_COLUMN) ?? []
+  const cleared = done.filter(isCleared)
+  // Once the last one is back there is nothing to look at.
+  const viewCleared = showCleared && cleared.length > 0
+  const columnDrag = useColumnDrag(
+    scroller,
+    columns.map((c) => c.id),
+    (id, to) => updateColumns(list.id, (c) => moveColumn(c, id, to)),
+  )
   // Subtasks count as they do in the list, so switching the view doesn't change the number.
   const open = tasks.filter((t) => t.listId === list.id && t.status !== 'done').length
   const selectedId = params.get('task')
@@ -74,6 +89,7 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
       await addTask(text, { listId: list.id, columnId })
       return
     }
+    setShowCleared(false)
     const task = await addTask(text, { listId: list.id })
     if (task) await toggleDone(task.id)
   }
@@ -96,6 +112,7 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
     if (!editable || !isTaskDrag(e)) return
     e.preventDefault()
     const task = tasks.find((t) => t.id === readTaskDrag(e)?.id)
+    if (column === DONE_COLUMN && task?.status !== 'done') setShowCleared(false)
     if (task && task.listId === list.id) move(task, column, over?.column === column ? over.before : null)
     endDrag()
   }
@@ -122,10 +139,16 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
         aside={actions}
       />
 
-      <div className="-mx-4 flex min-h-0 flex-1 items-start gap-3 overflow-x-auto px-4 pt-5 pb-3 [scrollbar-width:thin] max-md:snap-x max-md:snap-mandatory max-md:scroll-pl-4 max-md:gap-2.5 md:mx-0 md:px-0">
-        {columns.map((column) => {
-          const all = cards.get(column.id) ?? []
-          const shown = column.id === DONE_COLUMN ? all.slice(0, doneShown) : all
+      <div
+        ref={scroller}
+        className={`-mx-4 flex min-h-0 flex-1 items-start gap-3 overflow-x-auto px-4 pt-5 pb-3 [scrollbar-width:thin] max-md:scroll-pl-4 max-md:gap-2.5 md:mx-0 md:px-0 ${
+          columnDrag.draggingId ? 'cursor-grabbing' : 'max-md:snap-x max-md:snap-mandatory'
+        }`}
+      >
+        {columns.map((column, index) => {
+          const isDone = column.id === DONE_COLUMN
+          const all = !isDone ? (cards.get(column.id) ?? []) : viewCleared ? cleared : done.filter((t) => !isCleared(t))
+          const shown = isDone ? all.slice(0, doneShown) : all
           const target = over?.column === column.id
           return (
             <BoardColumnView
@@ -141,6 +164,25 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
               onDragOver={(e) => dragOver(e, column.id, null)}
               onDrop={(e) => drop(e, column.id)}
               onAdd={(text) => void add(column.id, text)}
+              dragging={columnDrag.draggingId === column.id}
+              style={columnDrag.styleOf(index)}
+              onHeaderPress={(e) => columnDrag.start(e, column.id)}
+              toolbar={
+                isDone ? (
+                  <DoneToolbar
+                    done={done.length - cleared.length}
+                    cleared={cleared.length}
+                    viewing={viewCleared}
+                    editable={editable}
+                    onView={(on) => {
+                      setShowCleared(on)
+                      setDoneShown(DONE_SHOWN)
+                    }}
+                    onClear={() => void clearDone(list.id)}
+                    onRestoreAll={() => void restoreCleared(cleared.map((t) => t.id)).then(() => setShowCleared(false))}
+                  />
+                ) : undefined
+              }
             >
               {shown.map((task, i) => (
                 <Fragment key={task.id}>
@@ -156,6 +198,7 @@ export function BoardScreen({ list, extraMeta, actions }: BoardScreenProps) {
                       onDragStart={() => setDragId(task.id)}
                       onDragEnd={endDrag}
                       onMove={() => setMoving(task.id)}
+                      onRestore={isDone && viewCleared ? () => void restoreCleared([task.id]) : undefined}
                     />
                   </div>
                 </Fragment>
