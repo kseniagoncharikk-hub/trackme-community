@@ -4,16 +4,13 @@ interface InlineInputProps {
   initial?: string
   placeholder?: string
   className?: string
-  maxLength?: number
-  /** For screen readers, when nothing around the field names it. */
-  label?: string
   /** Called with trimmed non-empty text on Enter or blur. */
   onCommit: (value: string) => void
   onCancel: () => void
 }
 
 /** Text field that appears in place of a row: Enter or blur saves, Esc cancels. */
-export function InlineInput({ initial = '', placeholder, className = '', maxLength, label, onCommit, onCancel }: InlineInputProps) {
+export function InlineInput({ initial = '', placeholder, className = '', onCommit, onCancel }: InlineInputProps) {
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLInputElement>(null)
   const done = useRef(false)
@@ -36,8 +33,6 @@ export function InlineInput({ initial = '', placeholder, className = '', maxLeng
       ref={ref}
       value={value}
       placeholder={placeholder}
-      maxLength={maxLength}
-      aria-label={label}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() => finish(true)}
       onKeyDown={(e) => {

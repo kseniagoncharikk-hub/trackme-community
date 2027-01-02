@@ -3,7 +3,6 @@ import { differenceInCalendarDays } from 'date-fns'
 import { addDaysToKey, fromDateKey, isTimeOfDay, todayKey } from '@/domain/date'
 import { dueDatePatch, waitingDays } from '@/domain/tasks'
 import type { Priority, Task } from '@/domain/types'
-import { ColumnField } from '@/features/board/ColumnField'
 import { CommentsSection } from '@/features/comments/CommentsSection'
 import { FocusControls } from '@/features/focus/FocusField'
 import { useTimeSpent } from '@/features/focus/useTimeSpent'
@@ -136,8 +135,6 @@ function TaskPanelBody({ task, onSelect, onClose }: { task: Task } & Omit<TaskPa
             <AssigneeField task={task} />
           </Field>
         ) : null}
-
-        {list && !task.parentId ? <ColumnField task={task} list={list} /> : null}
 
         {task.status !== 'done' ? (
           <Field label="Статус">

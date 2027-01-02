@@ -1,12 +1,12 @@
+import { toDateKey } from '@/domain/date'
 import { waitingDays } from '@/domain/tasks'
 import type { Task } from '@/domain/types'
 import { LiveTimer } from '@/features/focus/TimerFace'
 import { useTimeSpent } from '@/features/focus/useTimeSpent'
+import { formatClock, formatDueDate, formatPeriod } from '@/lib/formatDate'
 import { useSessionStore } from '@/stores/sessionStore'
 import { Avatar } from '@/ui/Avatar'
 import { Checkbox } from './Checkbox'
-import { CommentCount } from './CommentCount'
-import { dateCell } from './dateCell'
 import { TaskContextMenu } from './TaskContextMenu'
 import { useCompleteTask } from './useCompleteTask'
 
@@ -34,6 +34,23 @@ interface TaskRowProps {
   subtask?: boolean
   selected: boolean
   onSelect: (id: string) => void
+}
+
+function dateCell(task: Task, ctx: RowContext): { text: string; className: string } {
+  if (task.status === 'done') {
+    const at = task.completedAt
+    if (!at) return { text: '', className: '' }
+    const key = toDateKey(at)
+    return { text: key === ctx.today ? formatClock(at) : formatDueDate(key), className: 'text-ink-3' }
+  }
+  const due = task.dueDate
+  if (!due) return { text: '', className: '' }
+  if (due < ctx.today) return { text: [formatDueDate(due), task.dueTime].filter(Boolean).join(' '), className: 'font-medium text-ink' }
+  // Same colour rule as the date: today is accent, every other day quiet.
+  const className = due === ctx.today ? 'text-accent-ink' : 'text-ink-2'
+  if (task.startDate && due !== ctx.today) return { text: formatPeriod(task.startDate, due), className }
+  if (ctx.dayGroup) return { text: task.dueTime ?? '', className }
+  return { text: [formatDueDate(due), task.dueTime].filter(Boolean).join(' '), className }
 }
 
 function waitingLabel(days: number): string {
@@ -114,7 +131,13 @@ export function TaskRow({ task, ctx, subtask, selected, onSelect }: TaskRowProps
             </span>
           ) : null}
           {comments > 0 ? (
-            <CommentCount count={comments} />
+            // A bubble and a number: the words «2 комм.» pushed the title out of a narrow row.
+            <span className="mono inline-flex items-center gap-1 text-mono" aria-label={`Комментариев: ${comments}`}>
+              <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1">
+                <path d="M1.5 2.5h9v6h-5l-2.5 2v-2h-1.5z" strokeLinejoin="round" />
+              </svg>
+              {comments}
+            </span>
           ) : null}
           {assignee ? (
             <span className="inline-flex" aria-label={`Исполнитель: ${assignee.name}`}>

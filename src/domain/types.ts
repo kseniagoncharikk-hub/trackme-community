@@ -52,9 +52,6 @@ export type Priority = 0 | 1 | 2 | 3
 
 export type ViewType = 'list' | 'kanban' | 'calendar' | 'matrix'
 
-/** How a list is shown. */
-export type ListView = Extract<ViewType, 'list' | 'kanban'>
-
 export type GroupBy = 'date' | 'priority' | 'tag' | 'none'
 
 export interface Task extends Owned {
@@ -83,20 +80,10 @@ export interface Task extends Owned {
   waitingSince?: Date
   waitingFor?: string
   order: number
-  /** Column on the list's board; see `columnOf`. Kept while the task is done, so it can return there. */
-  columnId?: string
-  /** Place among the cards of its column; `order` until the card is first moved. */
-  boardOrder?: number
   completedAt?: Date
   /** Time spent, written by the focus timer. */
   timeLog?: TimeEntry[]
   timer?: FocusTimer
-}
-
-/** A column of a list's board. */
-export interface BoardColumn {
-  id: string
-  name: string
 }
 
 export interface List extends Owned {
@@ -108,8 +95,6 @@ export interface List extends Owned {
   /** Each space has exactly one Inbox: can't be renamed or deleted. */
   isInbox?: true
   defaultView: ViewType
-  /** Columns of the board, left to right; missing until someone changes the default ones. Read with `columnsOf`. */
-  columns?: BoardColumn[]
   order: number
 }
 
@@ -145,8 +130,6 @@ export interface Settings {
   soundVolume: number
   /** Grouping per view, keyed by `viewKey()`. */
   groupBy: Record<string, GroupBy>
-  /** Lists shown as a board on this device, keyed by `viewKey()`. */
-  views: Record<string, ListView>
   collapsedFolders: string[]
   /** Applies to pomodoros started on this device. */
   pomodoro: PomodoroLengths
@@ -156,7 +139,6 @@ export const DEFAULT_SETTINGS: Settings = {
   soundEnabled: true,
   soundVolume: 0.7,
   groupBy: {},
-  views: {},
   collapsedFolders: [],
   pomodoro: DEFAULT_POMODORO,
 }
