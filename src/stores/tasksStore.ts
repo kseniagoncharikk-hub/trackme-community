@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Draft } from '@/data'
 import { currentTimer, newTimer, stopEntries, type TimerMode } from '@/domain/focus'
+import { boardCards, columnsOf, DONE_COLUMN, placeCard } from '@/domain/board'
 import { completionPatch, createTaskDraft, waitingPatch, type NewTaskInput } from '@/domain/tasks'
 import type { Task } from '@/domain/types'
 import { createLoader } from './loader'
@@ -24,6 +25,11 @@ interface TasksState {
   toggleDone: (id: string) => Promise<void>
   /** Sends the task to «жду ответа» or back to work. Subtasks stay as they are. */
   toggleWaiting: (id: string) => Promise<void>
+  /**
+   * Puts a card into a column of its list's board, before another card or at the end (null).
+   * The done column completes the task, any other brings it back to work.
+   */
+  placeOnBoard: (id: string, columnId: string, beforeId: string | null) => Promise<void>
   /** Deletes the task with its subtasks. */
   deleteTask: (id: string) => Promise<void>
   /** Starts the focus timer on a task; a timer running on another task stops first. */
@@ -129,6 +135,24 @@ export const useTasksStore = create<TasksState>()((set, get) => {
       const task = get().tasks.find((t) => t.id === id)
       if (!task) return
       await patchMany([id], waitingPatch(task, new Date()))
+    },
+
+    placeOnBoard: async (id, columnId, beforeId) => {
+      await loader.load()
+      const task = get().tasks.find((t) => t.id === id)
+      const list = useListsStore.getState().lists.find((l) => l.id === task?.listId)
+      if (!task || !list || !editable([id]).length) return
+      if (columnId === DONE_COLUMN) {
+        // Done cards stand by the time they were completed, so there is no place to keep.
+        if (task.status !== 'done') await get().toggleDone(id)
+        return
+      }
+      const column = boardCards(get().tasks, list.id, columnsOf(list)).get(columnId)
+      if (!column) return
+      const back = task.status === 'done' ? completionPatch(task, new Date()) : {}
+      for (const [cardId, boardOrder] of placeCard(column, id, beforeId)) {
+        await patchMany([cardId], cardId === id ? { ...back, columnId, boardOrder } : { boardOrder })
+      }
     },
 
     startTimer: async (id, mode) => {

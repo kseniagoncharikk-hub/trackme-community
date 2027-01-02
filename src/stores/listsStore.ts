@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import type { Draft } from '@/data'
 import { canHaveSubfolders, nextOrder } from '@/domain/lists'
-import type { Folder, List } from '@/domain/types'
+import { columnsOf } from '@/domain/board'
+import type { BoardColumn, Folder, List } from '@/domain/types'
 import { createLoader } from './loader'
 import { repositories } from './repositories'
+import { canEditSpace } from './sharingStore'
 import { useTasksStore } from './tasksStore'
 
 interface ListsState {
@@ -17,6 +19,8 @@ interface ListsState {
   createList: (name: string, folderId?: string) => Promise<List>
   renameList: (id: string, name: string) => Promise<void>
   moveList: (id: string, folderId: string | undefined) => Promise<void>
+  /** Changes the board's columns, starting from the ones it has now. */
+  updateColumns: (id: string, change: (columns: readonly BoardColumn[]) => BoardColumn[]) => Promise<void>
   /** Deletes the list together with its tasks. */
   deleteList: (id: string) => Promise<void>
   createFolder: (name: string, parentId?: string) => Promise<Folder>
@@ -80,6 +84,15 @@ export const useListsStore = create<ListsState>()((set, get) => {
           return next
         }),
       }))
+    },
+
+    updateColumns: async (id, change) => {
+      await loader.load()
+      const list = get().lists.find((l) => l.id === id)
+      if (!list || !canEditSpace(list.spaceId)) return
+      const columns = change(columnsOf(list))
+      await repositories.lists.update(id, { columns })
+      replaceList(id, { columns })
     },
 
     deleteList: async (id) => {

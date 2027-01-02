@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { DEFAULT_POMODORO, readPomodoroLengths } from '@/domain/focus'
-import { DEFAULT_SETTINGS, type GroupBy, type Settings } from '@/domain/types'
+import { DEFAULT_SETTINGS, type GroupBy, type ListView, type Settings } from '@/domain/types'
 import { sound } from '@/lib/sound'
 import { createLoader } from './loader'
 import { repositories } from './repositories'
@@ -11,6 +11,7 @@ interface SettingsState {
   load: () => Promise<void>
   update: (patch: Partial<Settings>) => Promise<void>
   setGroupBy: (viewKey: string, groupBy: GroupBy) => Promise<void>
+  setView: (viewKey: string, view: ListView) => Promise<void>
   toggleFolderCollapsed: (folderId: string) => Promise<void>
 }
 
@@ -39,6 +40,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => {
     update,
 
     setGroupBy: (viewKey, groupBy) => update({ groupBy: { ...get().settings.groupBy, [viewKey]: groupBy } }),
+
+    setView: (viewKey, view) => update({ views: { ...get().settings.views, [viewKey]: view } }),
 
     toggleFolderCollapsed: (folderId) => {
       const collapsed = get().settings.collapsedFolders
